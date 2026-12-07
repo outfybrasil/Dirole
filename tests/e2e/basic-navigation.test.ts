@@ -207,4 +207,62 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         expect(pageErrors).toEqual([]);
         expect(nativeDialogs).toEqual([]);
     });
+
+    test('4. Authenticated flows: local QR code (no qrserver.com), NotificationsModal, DataPrivacyModal', async ({ page, context }) => {
+        const { pageErrors, nativeDialogs } = attachErrorCollectors(page);
+        let externalQrRequests = 0;
+        await page.route('**/*qrserver.com*', (route) => {
+            externalQrRequests++;
+            return route.abort();
+        });
+
+        await context.grantPermissions(['geolocation']);
+        await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
+
+        // Simulate authenticated user via local profile + offline mode (prevents remote 401 wipe)
+        await page.addInitScript(() => {
+            Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true });
+            localStorage.setItem('dirole_user_profile', JSON.stringify({
+                id: '11111111-1111-4111-8111-111111111111',
+                name: 'QA Auth User',
+                nickname: 'qa_auth',
+                email: 'qa@dirole.app',
+                avatar: '😎',
+                points: 120,
+                xp: 120,
+                level: 2,
+                badges: [],
+                favorites: [],
+            }));
+            localStorage.setItem('dirole_onboarding_seen', 'true');
+            localStorage.setItem('dirole_lgpd_consent', 'accepted');
+        });
+
+        await page.goto('/');
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
+
+        // 1. Notifications modal opens & closes cleanly
+        await page.getByRole('button', { name: 'Abrir notificações' }).click();
+        await expect(page.locator('text=Radar Social')).toBeVisible({ timeout: 5000 });
+        await page.getByRole('button', { name: 'Fechar notificações' }).click();
+        await expect(page.locator('text=Radar Social')).toBeHidden();
+
+        // 2. Local QR code renders as data:image/png with 0 external qrserver calls
+        await page.getByRole('button', { name: 'Abrir QR Code de amigos' }).click();
+        const qrImg = page.locator('img[alt="QR Code"]');
+        await expect(qrImg).toBeVisible({ timeout: 5000 });
+        const qrSrc = await qrImg.getAttribute('src');
+        expect(qrSrc).toMatch(/^data:image\/png;base64,/);
+        expect(externalQrRequests).toBe(0);
+        await page.locator('.fa-times').first().click();
+
+        // 3. Profile -> Ajustes -> Meus Dados (LGPD) opens with unified support email
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.getByRole('button', { name: /Ajustes/i }).click();
+        await page.getByRole('button', { name: /Meus Dados/i }).click();
+        await expect(page.locator('a[href^="mailto:outfybrasil@gmail.com"]')).toBeVisible({ timeout: 5000 });
+
+        expect(pageErrors).toEqual([]);
+        expect(nativeDialogs).toEqual([]);
+    });
 });

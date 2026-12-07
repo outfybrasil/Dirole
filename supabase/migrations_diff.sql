@@ -113,3 +113,39 @@ $$;
 
 revoke execute on function public.reset_monthly_ranking() from public, anon, authenticated;
 grant execute on function public.reset_monthly_ranking() to service_role;
+
+-- 7. Hardening RLS: reports (privado do autor), gallery_delete (dono) e RPC mark_story_viewed
+drop policy if exists reports_select on public.reports;
+drop policy if exists reports_update on public.reports;
+create policy reports_select on public.reports
+  for select using (auth.uid() = reporter_id);
+
+drop policy if exists gallery_delete on storage.objects;
+create policy gallery_delete on storage.objects
+  for delete using (bucket_id = 'gallery' and auth.uid() = owner);
+
+create or replace function public.mark_story_viewed(p_story_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := auth.uid()::text;
+begin
+  if v_uid is null then
+    return false;
+  end if;
+
+  update public.stories
+  set viewed_by = case
+    when viewed_by @> to_jsonb(v_uid) then viewed_by
+    else coalesce(viewed_by, '[]'::jsonb) || to_jsonb(v_uid)
+  end
+  where id = p_story_id and expires_at > now();
+
+  return found;
+end;
+$$;
+
+grant execute on function public.mark_story_viewed(uuid) to authenticated;

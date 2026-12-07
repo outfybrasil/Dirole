@@ -1628,24 +1628,9 @@ export const getStoryCountsByLocations = async (locationIds: string[]): Promise<
 export const markStoryAsViewed = async (storyId: string, userId: string): Promise<boolean> => {
     if (!userId || userId.startsWith('guest_')) return false;
     try {
-        const { data: story, error } = await supabase
-            .from('stories')
-            .select('viewed_by')
-            .eq('id', storyId)
-            .single();
-
-        if (error || !story) return false;
-
-        const viewedBy = safeJsonParse<string[]>(story.viewed_by, []);
-        if (viewedBy.includes(userId)) return true;
-
-        const { error: updErr } = await supabase
-            .from('stories')
-            .update({ viewed_by: [...viewedBy, userId] })
-            .eq('id', storyId);
-
-        if (updErr) throw updErr;
-        return true;
+        const { data, error } = await supabase.rpc('mark_story_viewed', { p_story_id: storyId });
+        if (error) throw error;
+        return Boolean(data);
     } catch (e: any) {
         console.error('[Supabase] markStoryAsViewed failed:', e?.message || e);
         return false;
