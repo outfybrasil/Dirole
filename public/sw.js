@@ -1,54 +1,127 @@
-const CACHE_NAME = 'dirole-v1.0.5';
+const CACHE_NAME = 'dirole-v1.1.0';
 const ASSETS_TO_CACHE = [
-    '/',
-    '/index.html',
     '/manifest.json',
     '/icon-192.png',
-    '/icon-512.png',
-    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'
+    '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS_TO_CACHE);
-        })
+        caches.open(CACHE_NAME)
+            .then((cache) => cache.addAll(ASSETS_TO_CACHE))
+            .then(() => self.skipWaiting())
     );
-    self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys().then((cacheNames) => {
-            return Promise.all(
-                cacheNames.map((cacheName) => {
-                    if (cacheName !== CACHE_NAME) {
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        })
+        caches.keys()
+            .then((cacheNames) =>
+                Promise.all(
+                    cacheNames.map((cacheName) => {
+                        if (cacheName !== CACHE_NAME) {
+                            return caches.delete(cacheName);
+                        }
+                        return undefined;
+                    })
+                )
+            )
+            .then(() => self.clients.claim())
     );
-    self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
+    if (event.request.method !== 'GET') return;
+
     const url = new URL(event.request.url);
 
-    // CRITICAL: Skip interception for external APIs to avoid CORS/Timeouts
-    if (url.hostname.includes('appwrite') ||
-        url.hostname.includes('openstreetmap') ||
-        url.hostname.includes('cartocdn') ||
-        url.hostname.includes('unsplash')) {
-        return; // Browser handles these directly
+    // Skip interception for external APIs/CDNs
+    if (url.origin !== self.location.origin) {
+        return;
     }
 
-    // Only intercept local requests for the app shell and assets
-    if (url.origin === self.location.origin) {
+    // Network-First for HTML / navigation requests so new deploys never serve stale index.html
+    const isNavigation =
+        event.request.mode === 'navigate' ||
+        event.request.destination === 'document' ||
+        url.pathname === '/' ||
+        url.pathname === '/index.html';
+
+    if (isNavigation) {
         event.respondWith(
-            caches.match(event.request).then((response) => {
-                return response || fetch(event.request);
-            })
+            fetch(event.request)
+                .then((networkResponse) => {
+                    if (networkResponse && networkResponse.ok) {
+                        const clone = networkResponse.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    }
+                    return networkResponse;
+                })
+                .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/index.html')))
         );
+        return;
     }
+
+    // Stale-While-Revalidate for local static assets
+    event.respondWith(
+        caches.match(event.request).then((cachedResponse) => {
+            const networkFetch = fetch(event.request)
+                .then((networkResponse) => {
+                    if (networkResponse && networkResponse.ok) {
+                        const clone = networkResponse.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    }
+                    return networkResponse;
+                })
+                .catch(() => cachedResponse);
+
+            return cachedResponse || networkFetch;
+        })
+    );
+});
+
+// Handle incoming Push messages
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch {
+        data = { body: event.data ? event.data.text() : '' };
+    }
+
+    const title = data.title || 'Dirole';
+    const options = {
+        body: data.body || 'Nova atualização no rolê!',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        vibrate: [100, 50, 100],
+        data: {
+            url: data.url || '/'
+        },
+        actions: [
+            { action: 'open', title: 'Ver Agora' }
+        ]
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Handle Notification Clicks
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            for (const client of clientList) {
+                if (client.url && 'focus' in client) {
+                    return client.focus();
+                }
+            }
+            if (self.clients.openWindow) {
+                return self.clients.openWindow(targetUrl);
+            }
+            return undefined;
+        })
+    );
 });

@@ -1,5 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const isDev = process.env.NODE_ENV === 'development';
+
 const config: CapacitorConfig = {
   appId: 'com.dirole.app',
   appName: 'Dirole',
@@ -7,12 +9,12 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
     iosScheme: 'https',
-    cleartext: true,
+    cleartext: isDev,
     allowNavigation: [
-      '192.168.*',
-      'localhost',
       '*.app.dirole.com',
-      '*.dirole.app'
+      '*.dirole.app',
+      '*.supabase.co',
+      ...(isDev ? ['192.168.*', 'localhost'] : [])
     ]
   },
   plugins: {

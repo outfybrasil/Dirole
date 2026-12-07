@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { signUpWithEmail, signInWithEmail, signInWithGoogle, getCurrentSession, sendVerificationEmail } from '../services/authService';
+import { signUpWithEmail, signInWithEmail, signInWithGoogle, getCurrentSession, sendVerificationEmail, sendPasswordResetEmail } from '../services/authService';
 import { saveUserProfileLocal, triggerHaptic, syncUserProfile, isNicknameAvailable } from '../services/mockService';
 import { User } from '../types';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
@@ -11,24 +11,16 @@ interface LoginScreenProps {
     onClose?: () => void;
 }
 
-const AVATARS = ['😎', '👽', '👾', '🦊', '🐯', '🦁', '🐷', '🦄', '🐝', '🤠', '🥳', '💃', '🕺', '🍻', '🌮', '🔥'];
-
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModal = false, onClose }) => {
     const [isRegistering, setIsRegistering] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
-    const [isSuccess, setIsSuccess] = useState(false);
+    const [infoMsg, setInfoMsg] = useState<string | null>(null);
     const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
 
     // Form Fields
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [confirmPassword, setConfirmPassword] = useState('');
-    const [name, setName] = useState('');
-    const [nickname, setNickname] = useState('');
-    const [age, setAge] = useState('');
-    const [gender, setGender] = useState('Prefiro não dizer');
-    const [avatar, setAvatar] = useState('😎');
     const [guestName, setGuestName] = useState('');
     const [isGuestInputVisible, setIsGuestInputVisible] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -38,11 +30,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
 
     const resetForm = () => {
         setErrorMsg(null);
+        setInfoMsg(null);
         setPassword('');
-        setConfirmPassword('');
         setIsLoading(false);
-        setIsSuccess(false);
         setAcceptedTerms(false);
+    };
+
+    const handleForgotPassword = async () => {
+        setErrorMsg(null);
+        setInfoMsg(null);
+        if (!email.trim()) {
+            setErrorMsg('Digite seu e-mail acima primeiro para receber o link de recuperação.');
+            return;
+        }
+        setIsLoading(true);
+        try {
+            await sendPasswordResetEmail(email.trim());
+            setInfoMsg('Enviamos um link de recuperação para o seu e-mail!');
+        } catch (err: any) {
+            setErrorMsg(err?.message || 'Não foi possível enviar o e-mail de recuperação.');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleLogin = async (e: React.FormEvent) => {
@@ -81,71 +90,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
         }
     };
 
-    const handleRegister = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsLoading(true);
-        setErrorMsg(null);
-
-        if (!acceptedTerms) {
-            setErrorMsg("Você deve aceitar os Termos de Uso.");
-            setIsLoading(false);
-            return;
-        }
-
-        if (!name || !nickname || !age || !email || !password || !confirmPassword) {
-            setErrorMsg("Preencha todos os campos obrigatórios.");
-            setIsLoading(false);
-            return;
-        }
-
-        if (password !== confirmPassword) {
-            setErrorMsg("As senhas não coincidem.");
-            setIsLoading(false);
-            return;
-        }
-
-        try {
-            // Check nickname uniqueness
-            const available = await isNicknameAvailable(nickname);
-            if (!available) {
-                setErrorMsg("Este apelido já está em uso. Escolha outro.");
-                setIsLoading(false);
-                return;
-            }
-
-            await signUpWithEmail(email, password, name);
-
-            // Send verification email immediately
-            await sendVerificationEmail();
-
-            // Sync profile explicitly before reload (optional but good for data consistency)
-            const session = await getCurrentSession();
-            if (session) {
-                await syncUserProfile(session.userId, {
-                    name,
-                    nickname,
-                    email,
-                    avatar,
-                    gender
-                });
-            }
-
-            // Reload to force App.tsx to see the unverified session and block access
-            window.location.reload();
-
-        } catch (error: any) {
-            console.error(error);
-            if (error.message?.includes("already registered") || error.code === 409) {
-                setErrorMsg("Este e-mail já está cadastrado. Tente fazer login.");
-            } else if (error.message?.includes("Password") || error.code === 400) {
-                setErrorMsg("A senha deve ter pelo menos 8 caracteres.");
-            } else {
-                setErrorMsg(error.message || "Erro ao criar conta.");
-            }
-            setIsLoading(false);
-        }
-    };
-
     const handleGuestSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!guestName.trim()) return;
@@ -159,36 +103,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
         const guestUser = saveUserProfileLocal(guestName.trim(), '😎');
         onLoginSuccess(guestUser);
     };
-
-    if (isSuccess) {
-        return (
-            <div className={`${isModal ? 'relative w-full h-full bg-[#0f0518] rounded-[2.5rem] overflow-hidden' : 'fixed inset-0 z-[9999] bg-[#0f0518] overflow-y-auto'}`}>
-                {/* Background Fixo/Absoluto */}
-                <div className={`${isModal ? 'absolute' : 'fixed'} inset-0 bg-gradient-to-br from-purple-900/20 via-black to-blue-900/20 pointer-events-none`}></div>
-
-                <div className="min-h-full w-full flex flex-col items-center justify-center p-6 relative z-10">
-                    <div className="w-full max-w-sm bg-white/5 border border-white/10 rounded-3xl p-8 text-center animate-slide-up shadow-2xl backdrop-blur-md">
-                        <div className="w-20 h-20 bg-dirole-primary/20 rounded-full flex items-center justify-center mx-auto mb-6 border border-dirole-primary/50">
-                            <i className="fas fa-envelope-open-text text-4xl text-dirole-primary"></i>
-                        </div>
-
-                        <h2 className="text-2xl font-bold text-white mb-2">Verifique seu E-mail!</h2>
-                        <p className="text-slate-400 text-sm mb-6 leading-relaxed">
-                            Enviamos um link de confirmação para:<br />
-                            <span className="text-white font-bold block mt-1 text-lg">{email}</span>
-                        </p>
-
-                        <button
-                            onClick={() => { setIsSuccess(false); setIsRegistering(false); }}
-                            className="w-full bg-white/10 border border-white/10 text-white font-bold py-3 rounded-xl hover:bg-white/20 transition-all"
-                        >
-                            Voltar para Login
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
 
     const handleGoogleLogin = async () => {
         try {
@@ -294,7 +208,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                     Li e concordo com os <button type="button" onClick={() => setIsPrivacyOpen(true)} className="text-dirole-primary hover:underline font-bold">Termos de Uso e Política de Privacidade</button>.
                                 </label>
                             </div>
-                            {errorMsg && <p className="text-red-400 text-xs text-center font-bold bg-red-500/10 p-2 rounded">{errorMsg}</p>}
 
                             <button type="submit" className="w-full bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white font-bold py-4 rounded-xl shadow-lg active:scale-95 transition-all">
                                 Entrar como Visitante
@@ -335,10 +248,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                         </button>
                                     </div>
                                     <div className="flex justify-end">
-                                        <button type="button" className="text-xs text-slate-400 hover:text-white transition-colors">
+                                        <button
+                                            type="button"
+                                            onClick={handleForgotPassword}
+                                            disabled={isLoading}
+                                            className="text-xs text-slate-400 hover:text-white transition-colors disabled:opacity-50"
+                                        >
                                             Esqueceu a senha?
                                         </button>
                                     </div>
+
+                                    {infoMsg && (
+                                        <div className="w-full bg-green-500/10 border border-green-500/20 text-green-300 px-4 py-3 rounded-xl text-xs font-semibold text-center">
+                                            {infoMsg}
+                                        </div>
+                                    )}
 
                                     <button
                                         type="submit"
@@ -348,27 +272,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                         {isLoading ? <i className="fas fa-circle-notch fa-spin"></i> : 'Entrar'}
                                     </button>
 
-                                    <div className="flex items-center gap-4 my-4">
-                                        <div className="h-px bg-white/10 flex-1"></div>
-                                        <span className="text-slate-500 text-xs uppercase tracking-wider">Ou</span>
-                                        <div className="h-px bg-white/10 flex-1"></div>
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={handleGoogleLogin}
-                                        disabled={isLoading}
-                                        className="w-full bg-white text-slate-900 font-bold py-3.5 rounded-xl transition-all transform active:scale-95 shadow-lg hover:bg-gray-100 flex items-center justify-center gap-3 disabled:opacity-50"
-                                    >
-                                        <img src="https://www.google.com/favicon.ico" alt="Google" className="w-5 h-5" />
-                                        <span>Entrar com Google</span>
-                                    </button>
-
                                     <p className="text-[10px] text-slate-500 text-center mt-3 leading-relaxed px-4">
                                         Ao continuar, você concorda com nossos <button type="button" onClick={() => setIsPrivacyOpen(true)} className="text-slate-400 font-bold hover:underline">Termos de Uso e Política de Privacidade (LGPD)</button>.
                                     </p>
-
-                                    {errorMsg && <p className="text-red-400 text-xs text-center font-bold bg-red-500/10 p-2 rounded">{errorMsg}</p>}
 
                                     <div className="pt-4 border-t border-white/10 mt-4">
                                         <button
@@ -404,8 +310,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                         setErrorMsg(null);
 
                                         try {
-                                            // Duplicate logic for safety and clarity in this new wizard flow
-                                            const user = await signUpWithEmail(wEmail, wPass, wName); // This actually logs them in too usually, unless we changed it.
+                                            if (wNickname) {
+                                                const available = await isNicknameAvailable(wNickname);
+                                                if (!available) {
+                                                    setErrorMsg("Este apelido já está em uso. Escolha outro.");
+                                                    setIsLoading(false);
+                                                    return;
+                                                }
+                                            }
+
+                                            await signUpWithEmail(wEmail, wPass, wName);
 
                                             // Handling Photo Upload
                                             let finalAvatar = wAvatar;

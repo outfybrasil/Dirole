@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LocationType, User } from '../types';
-import { createLocation, triggerHaptic } from '../services/mockService';
+import { createLocation, triggerHaptic, uploadFile } from '../services/mockService';
 import { LOCATION_ICONS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
@@ -91,18 +91,29 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
       // Combine address and number
       const fullAddress = number ? `${address}, ${number}` : address;
 
+      // Upload local camera/gallery URI to Appwrite Storage before saving
+      let finalImageUrl = imageUrl;
+      if (imageUrl && /^(blob:|file:|capacitor:)/i.test(imageUrl)) {
+        const response = await fetch(imageUrl);
+        const blob = await response.blob();
+        const ext = blob.type.split('/')[1] || 'jpg';
+        const file = new File([blob], `location_${Date.now()}.${ext}`, { type: blob.type || 'image/jpeg' });
+        finalImageUrl = await uploadFile(file);
+      }
+
       const locationData: any = {
         name,
         address: fullAddress,
         type,
         latitude: userLat,
         longitude: userLng,
-        imageUrl: imageUrl || `https://images.unsplash.com/photo-1572116469696-31de0f17cc34?q=80&w=400&auto=format&fit=crop`
+        imageUrl: finalImageUrl || `https://images.unsplash.com/photo-1572116469696-31de0f17cc34?q=80&w=400&auto=format&fit=crop`
       };
 
       if (isOwner && currentUser) {
         locationData.isOfficial = true;
         locationData.ownerId = currentUser.id;
+        locationData.cnpj = cnpj.replace(/\D/g, '');
         locationData.officialDescription = description;
         locationData.instagram = instagram;
         locationData.whatsapp = whatsapp;

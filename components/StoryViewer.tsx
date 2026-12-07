@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Story } from '../types';
 import { triggerHaptic } from '../services/mockService';
 import UserAvatar from './UserAvatar';
@@ -6,6 +6,7 @@ import UserAvatar from './UserAvatar';
 interface StoryViewerProps {
     isOpen: boolean;
     stories: Story[];
+    initialIndex?: number;
     currentUserId: string;
     onClose: () => void;
     onStoryViewed: (storyId: string) => void;
@@ -14,21 +15,57 @@ interface StoryViewerProps {
 export const StoryViewer: React.FC<StoryViewerProps> = ({
     isOpen,
     stories,
+    initialIndex = 0,
     currentUserId,
     onClose,
     onStoryViewed
 }) => {
-    const [currentIndex, setCurrentIndex] = useState(0);
+    const [currentIndex, setCurrentIndex] = useState(initialIndex);
     const [progress, setProgress] = useState(0);
+    const onCloseRef = useRef(onClose);
+    const onStoryViewedRef = useRef(onStoryViewed);
+    onCloseRef.current = onClose;
+    onStoryViewedRef.current = onStoryViewed;
+
+    useEffect(() => {
+        if (isOpen) {
+            const safeIndex = Math.max(0, Math.min(initialIndex, Math.max(0, stories.length - 1)));
+            setCurrentIndex(safeIndex);
+            setProgress(0);
+        }
+    }, [isOpen, initialIndex, stories.length]);
 
     const currentStory = stories[currentIndex];
+
+    const handleNext = useCallback(() => {
+        triggerHaptic();
+        setCurrentIndex((prev) => {
+            if (prev < stories.length - 1) {
+                setProgress(0);
+                return prev + 1;
+            }
+            onCloseRef.current();
+            return prev;
+        });
+    }, [stories.length]);
+
+    const handlePrevious = useCallback(() => {
+        triggerHaptic();
+        setCurrentIndex((prev) => {
+            if (prev > 0) {
+                setProgress(0);
+                return prev - 1;
+            }
+            return prev;
+        });
+    }, []);
 
     useEffect(() => {
         if (!isOpen || !currentStory) return;
 
         // Mark as viewed
         if (!currentStory.viewedBy.includes(currentUserId)) {
-            onStoryViewed(currentStory.id);
+            onStoryViewedRef.current(currentStory.id);
         }
 
         // Auto-advance after 5 seconds
@@ -38,33 +75,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
         const timer = setInterval(() => {
             elapsed += interval;
-            setProgress((elapsed / duration) * 100);
+            setProgress(Math.min(100, (elapsed / duration) * 100));
 
             if (elapsed >= duration) {
+                clearInterval(timer);
                 handleNext();
             }
         }, interval);
 
         return () => clearInterval(timer);
-    }, [currentIndex, isOpen, currentStory]);
-
-    const handleNext = () => {
-        triggerHaptic();
-        if (currentIndex < stories.length - 1) {
-            setCurrentIndex(currentIndex + 1);
-            setProgress(0);
-        } else {
-            onClose();
-        }
-    };
-
-    const handlePrevious = () => {
-        triggerHaptic();
-        if (currentIndex > 0) {
-            setCurrentIndex(currentIndex - 1);
-            setProgress(0);
-        }
-    };
+    }, [currentIndex, isOpen, currentStory, currentUserId, handleNext]);
 
     if (!isOpen || !currentStory) return null;
 
@@ -80,7 +100,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     return (
         <div className="fixed inset-0 z-[9999] bg-black flex flex-col">
             {/* Progress Bars */}
-            <div className="absolute top-0 left-0 right-0 z-50 p-2 flex gap-1">
+            <div className="absolute top-[env(safe-area-inset-top,0px)] left-0 right-0 z-50 p-2 flex gap-1">
                 {stories.map((_, idx) => (
                     <div key={idx} className="flex-1 h-1 bg-white/30 rounded-full overflow-hidden">
                         <div
@@ -94,7 +114,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             </div>
 
             {/* Header */}
-            <div className="absolute top-4 left-0 right-0 z-50 px-4 pt-3">
+            <div className="absolute top-[calc(env(safe-area-inset-top,0px)+1rem)] left-0 right-0 z-50 px-4 pt-3">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <UserAvatar avatar={currentStory.userAvatar} className="!w-10 !h-10" />
@@ -135,7 +155,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             </div>
 
             {/* Location Badge */}
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-black/50 backdrop-blur px-4 py-2 rounded-full">
+            <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] left-1/2 -translate-x-1/2 bg-black/50 backdrop-blur px-4 py-2 rounded-full">
                 <div className="flex items-center gap-2">
                     <i className="fas fa-map-marker-alt text-dirole-primary text-sm"></i>
                     <span className="text-white text-xs font-bold">{currentStory.locationName}</span>

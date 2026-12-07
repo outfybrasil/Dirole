@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { User, FriendUser, FriendshipStatus } from '../types';
-import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, blockUser } from '../services/mockService';
+import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, blockUser, submitReport } from '../services/mockService';
 import UserAvatar from './UserAvatar';
 
 // Type declaration for Capacitor
@@ -257,12 +257,23 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                     {/* DENÚNCIA: Sempre visível se não for eu */}
                     {!isSelf && (
                         <button
-                            onClick={(e) => {
+                            onClick={async (e) => {
                                 e.stopPropagation();
+                                if (!currentUser) return;
                                 if (confirm(`Deseja denunciar ${user.name}? Nossa equipe analisará o perfil.`)) {
-                                    if (onShowToast) onShowToast("Denúncia Enviada", "Obrigado por sua colaboração.", 'info');
-                                    else {
-                                        onShowToast("Denúncia", "Denúncia enviada.", 'success');
+                                    const ok = await submitReport({
+                                        targetId: user.id,
+                                        targetType: 'user',
+                                        reason: 'Comportamento inadequado',
+                                        details: '',
+                                        reporterId: currentUser.id
+                                    });
+                                    if (onShowToast) {
+                                        if (ok) {
+                                            onShowToast("Denúncia Enviada", "Obrigado por sua colaboração.", 'info');
+                                        } else {
+                                            onShowToast("Erro", "Não foi possível enviar a denúncia. Tente novamente.", 'error');
+                                        }
                                     }
                                 }
                             }}
@@ -441,7 +452,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                                     >
                                         Adicionar Amigo
                                     </button>
-                                    <button onClick={() => { setScanResult(null); setIsScanning(true); }} className="text-xs text-slate-400 hover:text-white mt-1 underline">Escanear Outro</button>
+                                    <button onClick={() => { setScanResult(null); startScan(); }} className="text-xs text-slate-400 hover:text-white mt-1 underline">Escanear Outro</button>
                                 </div>
                             )}
 

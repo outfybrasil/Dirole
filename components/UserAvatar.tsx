@@ -56,8 +56,10 @@ const UserAvatar: React.FC<UserAvatarProps> = ({
         <div className={containerClasses} onClick={onClick}>
             {isImage && !hasError ? (
                 <img
-                    src={avatar!.startsWith('http') ? `${avatar}${avatar.includes('?') ? '&' : '?'}t=${Date.now()}` : avatar!}
+                    src={avatar!}
                     alt="Avatar"
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                     onError={(e) => {
                         // console.log("Image failed to load (retried):", avatar); // DEBUG

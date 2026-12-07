@@ -1,6 +1,8 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { INITIAL_CENTER } from '../constants';
 import { MapBounds } from '../types';
+
+export type GpsStatus = 'searching' | 'ready' | 'unavailable';
 
 interface UseLocationTrackingProps {
     currentUser: any;
@@ -29,87 +31,128 @@ export const useLocationTracking = ({
     setIsLoading,
     triggerHaptic,
 }: UseLocationTrackingProps) => {
+    const [gpsStatus, setGpsStatus] = useState<GpsStatus>('searching');
+    const hasInitialLoadRef = useRef(hasInitialLoad);
+    hasInitialLoadRef.current = hasInitialLoad;
+
+    const callbacksRef = useRef({
+        setHasInitialLoad,
+        setUserLocation,
+        setUserAccuracy,
+        setMapTarget,
+        setCurrentMapCenter,
+        setSearchOrigin,
+        fetchData,
+    });
+    callbacksRef.current = {
+        setHasInitialLoad,
+        setUserLocation,
+        setUserAccuracy,
+        setMapTarget,
+        setCurrentMapCenter,
+        setSearchOrigin,
+        fetchData,
+    };
+
+    const userId = currentUser?.id;
 
     useEffect(() => {
-        if (!currentUser) return;
+        if (!userId) return;
 
-        let watchId: number;
+        let isCancelled = false;
+        setGpsStatus('searching');
 
-        const geoOptions = {
+        const geoOptions: PositionOptions = {
             enableHighAccuracy: true,
-            maximumAge: 0,
-            timeout: 20000
+            maximumAge: 15000,
+            timeout: 10000
         };
 
         const handleSuccess = (position: GeolocationPosition) => {
+            if (isCancelled) return;
+            const cb = callbacksRef.current;
             const newLoc = {
                 lat: position.coords.latitude,
                 lng: position.coords.longitude
             };
-            setUserAccuracy(position.coords.accuracy);
-            setUserLocation(newLoc);
+            setGpsStatus('ready');
+            cb.setUserAccuracy(position.coords.accuracy);
+            cb.setUserLocation(newLoc);
 
-            if (!hasInitialLoad) {
-                setMapTarget(newLoc);
-                setCurrentMapCenter(newLoc);
-                setSearchOrigin(newLoc);
-                fetchData(newLoc.lat, newLoc.lng);
-                setHasInitialLoad(true);
+            if (!hasInitialLoadRef.current) {
+                hasInitialLoadRef.current = true;
+                cb.setMapTarget(newLoc);
+                cb.setCurrentMapCenter(newLoc);
+                cb.setSearchOrigin(newLoc);
+                cb.fetchData(newLoc.lat, newLoc.lng);
+                cb.setHasInitialLoad(true);
             }
         };
 
         const handleError = (error: GeolocationPositionError) => {
-            console.warn("Geo error:", error);
-            if (!hasInitialLoad) {
-                setMapTarget(INITIAL_CENTER);
-                setCurrentMapCenter(INITIAL_CENTER);
-                fetchData(INITIAL_CENTER.lat, INITIAL_CENTER.lng);
-                setHasInitialLoad(true);
+            if (isCancelled) return;
+            const cb = callbacksRef.current;
+            console.warn("Geo error:", error.message || error);
+            setGpsStatus('unavailable');
+            if (!hasInitialLoadRef.current) {
+                hasInitialLoadRef.current = true;
+                cb.setMapTarget(INITIAL_CENTER);
+                cb.setCurrentMapCenter(INITIAL_CENTER);
+                cb.fetchData(INITIAL_CENTER.lat, INITIAL_CENTER.lng);
+                cb.setHasInitialLoad(true);
             }
         };
 
         if (navigator.geolocation) {
-            watchId = navigator.geolocation.watchPosition(handleSuccess, handleError, geoOptions);
+            // Single initial fix instead of continuous high-accuracy polling (saves battery)
+            navigator.geolocation.getCurrentPosition(handleSuccess, handleError, geoOptions);
         } else {
             handleError({ code: 0, message: "Geolocation not supported" } as any);
         }
 
         return () => {
-            if (watchId) navigator.geolocation.clearWatch(watchId);
+            isCancelled = true;
         };
-    }, [currentUser, hasInitialLoad, setHasInitialLoad, setUserLocation, setUserAccuracy, setMapTarget, setCurrentMapCenter, setSearchOrigin, fetchData]);
+    }, [userId]);
 
     const handleForceLocationRefresh = useCallback(async () => {
         triggerHaptic();
         setIsLoading(true);
+        setGpsStatus('searching');
 
-        const updateWithCoordinates = (coords: { latitude: number, longitude: number, accuracy: number }) => {
-            const newLoc = {
-                lat: coords.latitude,
-                lng: coords.longitude
-            };
-            setUserLocation(newLoc);
-            setUserAccuracy(coords.accuracy);
-            setMapTarget(newLoc);
-            setCurrentMapCenter(newLoc);
-            setSearchOrigin(newLoc);
-            fetchData(newLoc.lat, newLoc.lng);
-            setIsLoading(false);
+        const updateWithCoordinates = async (coords: { latitude: number, longitude: number, accuracy: number }) => {
+            try {
+                const newLoc = {
+                    lat: coords.latitude,
+                    lng: coords.longitude
+                };
+                setGpsStatus('ready');
+                setUserLocation(newLoc);
+                setUserAccuracy(coords.accuracy);
+                setMapTarget(newLoc);
+                setCurrentMapCenter(newLoc);
+                setSearchOrigin(newLoc);
+                await fetchData(newLoc.lat, newLoc.lng);
+            } finally {
+                setIsLoading(false);
+            }
         };
 
         if (navigator.geolocation) {
             navigator.geolocation.getCurrentPosition(
-                (pos) => updateWithCoordinates(pos.coords),
+                (pos) => { void updateWithCoordinates(pos.coords); },
                 (err) => {
-                    console.error(err);
+                    console.warn('GPS refresh failed:', err.message || err);
+                    setGpsStatus('unavailable');
                     setIsLoading(false);
                 },
-                { enableHighAccuracy: true, timeout: 10000 }
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
             );
         } else {
+            setGpsStatus('unavailable');
             setIsLoading(false);
         }
     }, [triggerHaptic, setIsLoading, setUserLocation, setUserAccuracy, setMapTarget, setCurrentMapCenter, setSearchOrigin, fetchData]);
 
-    return { handleForceLocationRefresh };
+    return { handleForceLocationRefresh, gpsStatus };
 };

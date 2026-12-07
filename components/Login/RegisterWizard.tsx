@@ -65,9 +65,6 @@ export const RegisterWizard: React.FC<RegisterWizardProps> = ({ onBack, onComple
                 ))}
             </div>
 
-            {/* Error Message Global */}
-            {errorMsg && <p className="text-red-400 text-xs text-center font-bold bg-red-500/10 p-2 rounded mb-4 animate-shake">{errorMsg}</p>}
-
             {/* Steps */}
             {step === 1 && (
                 <StepCredentials

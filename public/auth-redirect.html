@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
     <title>Dirole - Autenticação</title>
     <style>
         body {
@@ -90,36 +91,19 @@
     <script>
         (function () {
             var params = new URLSearchParams(window.location.search);
-            var userId = params.get('userId');
-            var secret = params.get('secret');
-            var type = params.get('type') || 'oauth'; // 'oauth' or 'verify'
+            var code = params.get('code');
+            var rawType = params.get('type') || 'oauth';
+            var type = (rawType === 'verify' || rawType === 'oauth') ? rawType : 'oauth';
+            var hash = window.location.hash || '';
 
-            // Default path for Auth Callback
-            var path = '/oauth/callback';
+            if (code) {
+                var hostPath = type === 'verify' ? 'verify-email' : 'oauth/callback';
+                var deepLink = 'com.dirole.app://' + hostPath +
+                    '?code=' + encodeURIComponent(code) +
+                    '&type=' + encodeURIComponent(type);
 
-            // If verification type is explicitly passed or inferred context
-            // Note: Appwrite email verification adds userId and secret. We might add &type=verify in our sendVerificationEmail logic if possible, 
-            // OR we can just check if the URL that called this page had a specific path if we were using a router, but here we are static.
-            // Let's assume standard OAuth unless specified.
-
-            // However, verifyEmail usually comes from a link sent by Appwrite. Appwrite links point to the URL we define.
-            // If we define "https://.../auth-redirect.html?type=verify", we can catch it.
-
-            if (params.get('expire') || params.get('type') === 'recovery') {
-                // Password recovery etc (not implemented yet in deep link listener but good to have)
-            }
-
-            if (userId && secret) {
-                // Construct Deep Link
-                // URL Scheme: com.dirole.app://oauth/callback?...
-
-                var deepLink = 'com.dirole.app://oauth/callback?userId=' +
-                    encodeURIComponent(userId) + '&secret=' + encodeURIComponent(secret);
-
-                // Try redirect
                 window.location.href = deepLink;
 
-                // Fallback
                 setTimeout(function () {
                     document.getElementById('status').textContent =
                         'Se o app não abriu automaticamente, use o botão abaixo:';
@@ -127,9 +111,20 @@
                     link.href = deepLink;
                     link.style.display = 'inline-block';
                 }, 1000);
+            } else if (hash.indexOf('access_token=') !== -1) {
+                var hashLink = 'com.dirole.app://oauth/callback' + hash;
+                window.location.href = hashLink;
+
+                setTimeout(function () {
+                    document.getElementById('status').textContent =
+                        'Se o app não abriu automaticamente, use o botão abaixo:';
+                    var link = document.getElementById('manual-link');
+                    link.href = hashLink;
+                    link.style.display = 'inline-block';
+                }, 1000);
             } else {
                 document.getElementById('status').textContent =
-                    'Aguardando parâmetros de autenticação...';
+                    'Autenticação concluída. Você já pode voltar ao aplicativo.';
             }
         })();
     </script>

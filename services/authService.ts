@@ -1,20 +1,26 @@
-import { ID, OAuthProvider } from 'appwrite';
-import { account, databases, APPWRITE_DATABASE_ID, APPWRITE_PROJECT_ID, APPWRITE_ENDPOINT } from './appwriteClient';
-export { account };
+import { supabase } from './supabaseClient';
+
+export { supabase };
+
+const getAppRedirectUrl = (path = '') => {
+    const base = (import.meta.env.VITE_APP_URL || window.location.origin).replace(/\/$/, '');
+    return path ? `${base}/${path.replace(/^\//, '')}` : base;
+};
 
 export const signUpWithEmail = async (email: string, pass: string, name: string) => {
     try {
-        // Delete any existing session before creating new account
-        try {
-            await account.deleteSession('current');
-        } catch (e) {
-            // Ignore if no session
-        }
+        const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password: pass,
+            options: {
+                data: { name },
+                emailRedirectTo: getAppRedirectUrl('auth-redirect.html?type=verify'),
+            },
+        });
 
-        const user = await account.create(ID.unique(), email, pass, name);
-        await account.createEmailPasswordSession(email, pass);
+        if (error) throw error;
         console.log('[Auth] Sign up successful for:', email);
-        return user;
+        return data.user;
     } catch (e: any) {
         console.error('[Auth] Sign up error:', e.message || e);
         throw e;
@@ -23,16 +29,14 @@ export const signUpWithEmail = async (email: string, pass: string, name: string)
 
 export const signInWithEmail = async (email: string, pass: string) => {
     try {
-        // Clear any stuck sessions before attempting login
-        try {
-            await account.deleteSession('current');
-        } catch (e) {
-            // Ignore if no session
-        }
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password: pass,
+        });
 
-        const session = await account.createEmailPasswordSession(email.trim(), pass);
+        if (error) throw error;
         console.log('[Auth] Sign in successful');
-        return session;
+        return data.session;
     } catch (e: any) {
         console.error('[Auth] Sign in error:', e.message || e);
         throw e;
@@ -46,93 +50,128 @@ export const signInWithGoogle = async () => {
 
         if (isNative) {
             const { Browser } = await import('@capacitor/browser');
-            try { await account.deleteSession('current'); } catch (e) { }
+            const redirectTo = 'com.dirole.app://oauth/callback';
 
-            // Use Native Appwrite Callback Scheme
-            // This forces Appwrite to return userId and secret in the URL headers/params
-            const successUrl = `appwrite-callback-${APPWRITE_PROJECT_ID}://auth`;
-            const failureUrl = `appwrite-callback-${APPWRITE_PROJECT_ID}://error`;
-            const oauthUrl = `${APPWRITE_ENDPOINT}/account/tokens/oauth2/google?project=${APPWRITE_PROJECT_ID}&success=${encodeURIComponent(successUrl)}&failure=${encodeURIComponent(failureUrl)}&platform=com.dirole.app`;
-
-            console.log('[Auth] Opening OAuth browser flow with HTTPS bridge');
-            await Browser.open({ url: oauthUrl, windowName: '_blank' });
-
-            return new Promise((resolve, reject) => {
-                const checkSession = setInterval(async () => {
-                    try {
-                        const session = await account.get();
-                        if (session) {
-                            clearInterval(checkSession);
-                            console.log('[Auth] Session polling successful');
-                            resolve(session);
-                        }
-                    } catch (e) {
-                        // Polling...
-                    }
-                }, 1000);
-
-                setTimeout(() => {
-                    clearInterval(checkSession);
-                    console.log('[Auth] Session polling timeout');
-                    reject(new Error('OAuth session polling timeout after 120s'));
-                }, 120000);
+            const { data, error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo,
+                    skipBrowserRedirect: true,
+                },
             });
+
+            if (error) throw error;
+            if (!data?.url) throw new Error('URL de autenticação Google não retornada.');
+
+            await Browser.open({ url: data.url, windowName: '_blank' });
+            return data;
         } else {
-            let redirectUrl = window.location.origin;
-            try { await account.deleteSession('current'); } catch (e) { }
-            console.log('[Auth] Redirecting to Google OAuth (Web)');
-            return account.createOAuth2Session('google' as any, redirectUrl, redirectUrl);
+            const { data, error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: window.location.origin,
+                },
+            });
+            if (error) throw error;
+            return data;
         }
     } catch (e: any) {
-        console.error("[Auth] Google Sign-in initialization error:", e);
+        console.error('[Auth] Google Sign-in initialization error:', e);
         throw e;
     }
 };
 
 export const signOut = async () => {
     try {
-        await account.deleteSession('current');
-        localStorage.removeItem('dirole_user_profile');
+        await supabase.auth.signOut();
         console.log('[Auth] Logout successful');
+    } catch (e: any) {
+        console.warn('[Auth] Remote logout failed (clearing local session anyway):', e?.message || e);
+    } finally {
+        localStorage.removeItem('dirole_user_profile');
         window.location.reload();
-    } catch (e: any) {
-        console.error("[Auth] Logout failed:", e);
     }
 };
 
-export const sendVerificationEmail = async () => {
+export const sendVerificationEmail = async (emailOverride?: string) => {
     try {
-        const redirectUrl = 'https://dirole.appwrite.network/auth-redirect.html?type=verify';
-        await account.createVerification(redirectUrl);
-        console.log('[Auth] Verification email sent');
+        let email = emailOverride;
+        if (!email) {
+            const { data } = await supabase.auth.getUser();
+            email = data.user?.email;
+        }
+        if (!email) {
+            return true; // Supabase already sends confirmation email automatically during signUp
+        }
+
+        const { error } = await supabase.auth.resend({
+            type: 'signup',
+            email,
+            options: {
+                emailRedirectTo: getAppRedirectUrl('auth-redirect.html?type=verify'),
+            },
+        });
+        if (error) throw error;
+        console.log('[Auth] Verification email resent');
         return true;
     } catch (e: any) {
-        console.error("[Auth] Error sending verification email:", e);
+        console.error('[Auth] Error sending verification email:', e);
         throw e;
     }
 };
 
-export const verifyEmail = async (userId: string, secret: string) => {
+export const verifyEmail = async (code: string) => {
     try {
-        await account.updateVerification(userId, secret);
-        console.log('[Auth] Email verified successfully');
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) throw error;
+        console.log('[Auth] Email verified / session exchanged successfully');
         return true;
     } catch (e: any) {
-        console.error("[Auth] Error verifying email:", e);
+        console.error('[Auth] Error verifying email:', e);
         throw e;
     }
 };
 
-export const getCurrentSession = async () => {
+export const sendPasswordResetEmail = async (email: string) => {
+    const clean = email.trim();
+    if (!clean) throw new Error('Informe seu e-mail para recuperar a senha.');
+    const { error } = await supabase.auth.resetPasswordForEmail(clean, {
+        redirectTo: getAppRedirectUrl(),
+    });
+    if (error) throw error;
+    return true;
+};
+
+export const deleteCurrentAccount = async () => {
+    const { error } = await supabase.rpc('delete_user_account');
+    if (error) throw error;
+    return true;
+};
+
+export const getCurrentSession = async (options?: { throwOnNetworkError?: boolean }) => {
     try {
-        const user = await account.get();
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) {
+            const isAuthError = sessionError.status === 401 || sessionError.status === 400;
+            if (options?.throwOnNetworkError && !isAuthError) {
+                throw sessionError;
+            }
+            return null;
+        }
+
+        const user = sessionData.session?.user;
+        if (!user) return null;
+
         return {
-            userId: user.$id,
-            email: user.email,
-            name: user.name,
-            emailVerification: user.emailVerification
+            userId: user.id,
+            email: user.email || '',
+            name: (user.user_metadata?.name as string) || (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || 'Usuário',
+            emailVerification: Boolean(user.email_confirmed_at),
         };
-    } catch (e) {
+    } catch (e: any) {
+        if (options?.throwOnNetworkError) {
+            throw e;
+        }
         return null;
     }
 };

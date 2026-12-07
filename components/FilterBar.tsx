@@ -17,7 +17,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
   // Determine active mood based on current filters prop
   const activeMoodId = MOOD_PRESETS.find(m => {
     const p = m.filters;
-    const typeMatch = JSON.stringify(p.types.sort()) === JSON.stringify(filters.types.sort());
+    const typeMatch = JSON.stringify([...p.types].sort()) === JSON.stringify([...filters.types].sort());
     return (
       typeMatch &&
       p.minVibe === filters.minVibe &&

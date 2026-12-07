@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { User, Invite, FriendUser, FriendshipStatus } from '../types';
+import React, { useEffect, useState, useCallback } from 'react';
+import { User, Invite, FriendUser } from '../types';
 import { getPendingInvites, getPendingFriendRequests, updateInviteStatus, respondToFriendRequest, triggerHaptic } from '../services/mockService';
 
 interface NotificationsModalProps {
@@ -14,13 +14,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     const [isLoading, setIsLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<'invites' | 'friends'>('friends');
 
-    useEffect(() => {
-        if (isOpen) {
-            fetchNotifications();
-        }
-    }, [isOpen]);
-
-    const fetchNotifications = async () => {
+    const fetchNotifications = useCallback(async () => {
         setIsLoading(true);
         try {
             // 1. Fetch pending invites
@@ -35,7 +29,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [currentUser.id]);
+
+    useEffect(() => {
+        if (isOpen) {
+            fetchNotifications();
+        }
+    }, [isOpen, fetchNotifications]);
 
     const handleInviteAction = async (inviteId: string, status: 'accepted' | 'declined') => {
         triggerHaptic();
@@ -66,14 +66,24 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
 
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
-                <div className="p-8 pt-10 pb-4">
-                    <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Radar Social</h2>
-                    <div className="flex items-center gap-2 mt-1">
-                        <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse"></div>
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                            SEUS ALERTAS E CONVITES
-                        </p>
+                <div className="p-8 pt-10 pb-4 flex items-start justify-between">
+                    <div>
+                        <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Radar Social</h2>
+                        <div className="flex items-center gap-2 mt-1">
+                            <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse"></div>
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                                SEUS ALERTAS E CONVITES
+                            </p>
+                        </div>
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => { triggerHaptic(); onClose(); }}
+                        aria-label="Fechar notificações"
+                        className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+                    >
+                        <i className="fas fa-times"></i>
+                    </button>
                 </div>
 
                 <div className="px-8 mb-6">

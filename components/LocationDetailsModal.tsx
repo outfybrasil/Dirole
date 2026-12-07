@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Location, Review, LocationEvent, GalleryItem, Story } from '../types';
 import { Thermometer } from './Thermometer';
-import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails } from '../services/mockService';
+import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails } from '../services/mockService';
 import { StoryViewer } from './StoryViewer';
 
 interface LocationDetailsModalProps {
@@ -41,6 +41,9 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const [gallery, setGallery] = useState<GalleryItem[]>([]);
     const [stories, setStories] = useState<Story[]>([]);
     const [isStoryViewerOpen, setIsStoryViewerOpen] = useState(false);
+    const [storyInitialIndex, setStoryInitialIndex] = useState(0);
+    const [isUploadingGallery, setIsUploadingGallery] = useState(false);
+    const galleryInputRef = useRef<HTMLInputElement | null>(null);
     const [loadingData, setLoadingData] = useState(false);
 
     // Owner edits
@@ -210,10 +213,16 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
         if (confirm("Deseja bloquear este usuário? Você não verá mais conteúdo dele.")) {
             const stored = localStorage.getItem('dirole_user_profile');
             if (stored) {
-                const me = JSON.parse(stored);
-                await blockUser(me.id, userId);
-                const newRevs = await getReviewsForLocation(location.id);
-                setReviews(newRevs);
+                try {
+                    const me = JSON.parse(stored);
+                    if (me?.id) {
+                        await blockUser(me.id, userId);
+                        const newRevs = await getReviewsForLocation(location.id);
+                        setReviews(newRevs);
+                    }
+                } catch (e) {
+                    console.warn("Failed to parse local profile:", e);
+                }
             }
         }
     };
@@ -309,16 +318,24 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                         {location.officialDescription}
                     </p>
                     <div className="mt-3 flex gap-3">
-                        {location.instagram && (
-                            <a href={`https://instagram.com/${location.instagram}`} target="_blank" className="text-xs font-bold text-white bg-white/10 px-3 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/20 transition-colors">
-                                <i className="fab fa-instagram text-pink-500"></i> @{location.instagram}
-                            </a>
-                        )}
+                        {location.instagram && (() => {
+                            const cleanHandle = location.instagram.replace(/^@+/, '').trim();
+                            return (
+                                <a
+                                    href={`https://instagram.com/${encodeURIComponent(cleanHandle)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-xs font-bold text-white bg-white/10 px-3 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/20 transition-colors"
+                                >
+                                    <i className="fab fa-instagram text-pink-500"></i> @{cleanHandle}
+                                </a>
+                            );
+                        })()}
                         {location.whatsapp && (
                             <button onClick={() => {
                                 const waNumber = location.whatsapp!.replace(/\D/g, '');
                                 const finalNumber = waNumber.startsWith('55') ? waNumber : `55${waNumber}`;
-                                window.open(`https://wa.me/${finalNumber}`, '_blank');
+                                window.open(`https://wa.me/${finalNumber}`, '_blank', 'noopener,noreferrer');
                             }} className="text-xs font-bold text-white bg-white/10 px-3 py-1.5 rounded-lg flex items-center gap-2 hover:bg-white/20 transition-colors">
                                 <i className="fab fa-whatsapp text-green-500"></i> Contato
                             </button>
@@ -384,7 +401,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     ) : reviews.length > 0 ? (
                         reviews.map((review) => (
                             <div key={review.id} className="bg-white/5 rounded-xl p-4 border border-white/5 relative group">
-                                <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-2">
+                                <div className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex gap-2">
                                     <button
                                         onClick={() => handleBlock(review.userId)}
                                         className="text-slate-600 hover:text-slate-400 p-1"
@@ -533,8 +550,45 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 </div>
             )}
             <div className="mt-4 text-center">
-                <button className="text-xs text-dirole-primary border border-dirole-primary/30 rounded-full px-4 py-2 hover:bg-dirole-primary/10 transition-colors">
-                    <i className="fas fa-camera mr-2"></i> Adicionar Foto
+                <input
+                    ref={galleryInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || !location) return;
+                        if (!currentUser || currentUser.id.startsWith('guest_')) {
+                            onShowToast?.('Login Necessário', 'Faça login para adicionar fotos à galeria.', 'info');
+                            return;
+                        }
+                        if (location.id.startsWith('temp_')) {
+                            onShowToast?.('Local ainda não salvo', 'Faça um check-in primeiro para habilitar a galeria deste local.', 'info');
+                            return;
+                        }
+                        setIsUploadingGallery(true);
+                        try {
+                            const uploaded = await uploadGalleryPhoto(location.id, currentUser, file);
+                            if (uploaded) {
+                                setGallery((prev) => [uploaded, ...prev]);
+                                onShowToast?.('Foto Enviada! 📸', 'Sua foto já aparece na galeria do local.', 'success');
+                            } else {
+                                onShowToast?.('Erro no Envio', 'Não foi possível enviar a foto. Tente novamente.', 'error');
+                            }
+                        } finally {
+                            setIsUploadingGallery(false);
+                        }
+                    }}
+                />
+                <button
+                    type="button"
+                    disabled={isUploadingGallery}
+                    onClick={() => { triggerHaptic(); galleryInputRef.current?.click(); }}
+                    className="text-xs text-dirole-primary border border-dirole-primary/30 rounded-full px-4 py-2 hover:bg-dirole-primary/10 transition-colors disabled:opacity-50"
+                >
+                    <i className={`fas ${isUploadingGallery ? 'fa-circle-notch fa-spin' : 'fa-camera'} mr-2`}></i>
+                    {isUploadingGallery ? 'Enviando...' : 'Adicionar Foto'}
                 </button>
             </div>
         </div>
@@ -550,11 +604,12 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 </div>
             ) : (
                 <div className="grid grid-cols-3 gap-3">
-                    {stories.map((story) => (
+                    {stories.map((story, idx) => (
                         <button
                             key={story.id}
                             onClick={() => {
                                 triggerHaptic();
+                                setStoryInitialIndex(idx);
                                 setIsStoryViewerOpen(true);
                             }}
                             className="relative aspect-[9/16] rounded-2xl overflow-hidden border-2 border-purple-500 hover:scale-105 transition-transform"
@@ -606,10 +661,10 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 
                 <div className="grid grid-cols-2 gap-4 mb-6">
                     <div className="bg-black/30 rounded-xl p-3 border border-white/5">
-                        <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Visualizações de Rolês</span>
+                        <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Avaliações Recentes</span>
                         <div className="text-xl font-black text-white flex items-center gap-2">
-                            {location.stats.reviewCount * 3 + 12}
-                            <span className="text-[10px] text-green-500"><i className="fas fa-arrow-up"></i> Hoje</span>
+                            {location.stats.reviewCount}
+                            <span className="text-[10px] text-green-500">últimas 6h</span>
                         </div>
                     </div>
                     <div className="bg-black/30 rounded-xl p-3 border border-white/5">
@@ -804,7 +859,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                     window.open(`taxis99://call?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`, '_system');
                                     // Fallback if app not installed
                                     setTimeout(() => {
-                                        window.open(`https://99app.com/route?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`, '_blank');
+                                        window.open(`https://99app.com/route?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`, '_blank', 'noopener,noreferrer');
                                     }, 500);
                                 }}
                                 className="h-14 bg-[#FFDA00] border border-yellow-500/50 rounded-xl flex items-center justify-center active:scale-95 transition-all hover:bg-yellow-400 text-black group overflow-hidden"
@@ -862,6 +917,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     <StoryViewer
                         isOpen={isStoryViewerOpen}
                         stories={stories}
+                        initialIndex={storyInitialIndex}
                         currentUserId={getUserProfile()?.id || ''}
                         onClose={() => setIsStoryViewerOpen(false)}
                         onStoryViewed={(storyId) => {

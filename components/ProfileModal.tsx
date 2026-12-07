@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
-import { signOut } from '../services/authService';
-import { saveUserProfileLocal, triggerHaptic, uploadAvatar, syncUserProfile, updateUserProfile } from '../services/mockService';
+import { signOut, deleteCurrentAccount } from '../services/authService';
+import { triggerHaptic, uploadAvatar, updateUserProfile } from '../services/mockService';
 import { LEVEL_THRESHOLDS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import UserAvatar from './UserAvatar';
@@ -193,18 +193,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         if (deleteConfirmText !== 'DELETAR') return;
 
         try {
-            // MVP: Soft delete (logout + warning)
-            // Permanent deletion requires Appwrite Function (server-side)
             if (currentUser && !currentUser.id.startsWith('guest_')) {
-                console.log("[Appwrite] Account deletion requested for:", currentUser.id);
-                // In a real app, you'd trigger a Cloud Function here
+                await deleteCurrentAccount();
             }
             localStorage.removeItem('dirole_user_profile');
             await signOut();
             if (onLogout) onLogout();
             onClose();
-        } catch (e) {
+        } catch (e: any) {
             console.error("Delete account flow failed:", e);
+            if (onShowToast) {
+                onShowToast("Não foi possível excluir a conta agora. Tente novamente mais tarde.", 'error');
+            } else {
+                alert("Não foi possível excluir a conta agora. Tente novamente mais tarde.");
+            }
         }
     };
 
@@ -524,7 +526,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                             )}
 
                                             <div className="p-6 border-t border-white/5 bg-black/20">
-                                                <p className="text-[9px] font-black text-slate-700 uppercase tracking-widest text-center mb-4 italic">Versão 1.0.4 Beta</p>
+                                                <p className="text-[9px] font-black text-slate-700 uppercase tracking-widest text-center mb-4 italic">Versão 1.3.0</p>
 
                                                 {isGuest ? (
                                                     <button

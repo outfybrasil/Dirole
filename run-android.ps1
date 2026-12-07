@@ -1,52 +1,55 @@
 # Script para Executar Dirole no Emulador Android
-# Uso: .\run-android.ps1
+# Uso: .\run-android.ps1 [-AvdName Pixel_9]
+param(
+    [string]$AvdName = "Pixel_9"
+)
 
-Write-Host "🚀 Iniciando Dirole no Emulador Android..." -ForegroundColor Green
+Write-Host "Iniciando Dirole no Emulador Android..." -ForegroundColor Green
 
-# Configurar variáveis de ambiente
-$env:ANDROID_HOME = "C:\Users\Teste\AppData\Local\Android\Sdk"
-$env:Path += ";C:\Users\Teste\AppData\Local\Android\Sdk\platform-tools;C:\Users\Teste\AppData\Local\Android\Sdk\emulator;C:\Users\Teste\AppData\Local\Android\Sdk\tools;C:\Users\Teste\AppData\Local\Android\Sdk\tools\bin"
+# Configurar variáveis de ambiente usando ANDROID_HOME ou LOCALAPPDATA
+$sdkRoot = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+if (-not (Test-Path $sdkRoot)) {
+    Write-Host "Erro: Android SDK nao encontrado em $sdkRoot. Defina ANDROID_HOME." -ForegroundColor Red
+    exit 1
+}
 
-Write-Host "✓ Variáveis de ambiente configuradas" -ForegroundColor Cyan
+$env:ANDROID_HOME = $sdkRoot
+$env:Path += ";$sdkRoot\platform-tools;$sdkRoot\emulator;$sdkRoot\cmdline-tools\latest\bin"
 
 # Verificar se o emulador está rodando
-Write-Host "`n📱 Verificando emuladores..." -ForegroundColor Yellow
+Write-Host "`nVerificando emuladores..." -ForegroundColor Yellow
 $devices = adb devices
 if ($devices -match "emulator-") {
-    Write-Host "✓ Emulador já está rodando!" -ForegroundColor Green
+    Write-Host "Emulador ja esta rodando!" -ForegroundColor Green
 } else {
-    Write-Host "⚠ Nenhum emulador detectado. Iniciando Pixel_9..." -ForegroundColor Yellow
-    Start-Process -FilePath "C:\Users\Teste\AppData\Local\Android\Sdk\emulator\emulator.exe" -ArgumentList "-avd", "Pixel_9"
-    
-    Write-Host "⏳ Aguardando emulador inicializar (30 segundos)..." -ForegroundColor Yellow
-    Start-Sleep -Seconds 30
+    Write-Host "Nenhum emulador detectado. Iniciando $AvdName..." -ForegroundColor Yellow
+    Start-Process -FilePath (Join-Path $sdkRoot "emulator\emulator.exe") -ArgumentList "-avd", $AvdName
+    Write-Host "Aguardando emulador inicializar..." -ForegroundColor Yellow
+    adb wait-for-device
 }
 
 # Build da aplicação
-Write-Host "`n🔨 Fazendo build da aplicação..." -ForegroundColor Yellow
+Write-Host "`nFazendo build da aplicacao..." -ForegroundColor Yellow
 npm run build
-
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "❌ Erro no build!" -ForegroundColor Red
+    Write-Host "Erro no build!" -ForegroundColor Red
     exit 1
 }
-
-Write-Host "✓ Build concluído!" -ForegroundColor Green
 
 # Sincronizar com Android
-Write-Host "`n🔄 Sincronizando com Android..." -ForegroundColor Yellow
+Write-Host "`nSincronizando com Android..." -ForegroundColor Yellow
 npx cap sync android
-
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "❌ Erro na sincronização!" -ForegroundColor Red
+    Write-Host "Erro na sincronizacao!" -ForegroundColor Red
     exit 1
 }
 
-Write-Host "✓ Sincronização concluída!" -ForegroundColor Green
-
 # Executar no emulador
-Write-Host "`n🚀 Executando app no emulador..." -ForegroundColor Yellow
+Write-Host "`nExecutando app no emulador..." -ForegroundColor Yellow
 npx cap run android
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Erro ao executar no emulador!" -ForegroundColor Red
+    exit 1
+}
 
-Write-Host "`n✅ Dirole está rodando no emulador!" -ForegroundColor Green
-Write-Host "💡 Dica: Use Ctrl+C para parar o servidor" -ForegroundColor Cyan
+Write-Host "`nDirole esta rodando no emulador!" -ForegroundColor Green

@@ -14,6 +14,34 @@ interface ReviewModalProps {
   userLocation: { lat: number; lng: number } | null;
 }
 
+interface OptionButtonProps {
+  selected: boolean;
+  onClick: () => void;
+  icon: string;
+  label: string;
+  colorClass: string;
+}
+
+const OptionButton: React.FC<OptionButtonProps> = ({
+  selected,
+  onClick,
+  icon,
+  label,
+  colorClass
+}) => (
+  <button
+    type="button"
+    onClick={() => { triggerHaptic(); onClick(); }}
+    className={`flex-1 py-3 rounded-xl border transition-all flex flex-col items-center justify-center gap-1 active:scale-95 ${selected
+      ? `${colorClass} text-white shadow-lg border-transparent transform scale-105`
+      : 'bg-slate-800 border-white/5 text-slate-400 hover:bg-slate-700'
+      }`}
+  >
+    <span className="text-xl">{icon}</span>
+    <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
+  </button>
+);
+
 export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser, isOpen, onClose, onSuccess, onLogout, userLocation }) => {
   // Simplified State - Defaults to "Average" (2)
   const [crowd, setCrowd] = useState(2);
@@ -92,8 +120,10 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       onClose();
       setComment('');
       // Reset defaults
+      setPrice(2);
       setCrowd(2);
       setVibe(2);
+      setIsOpenStatus(true);
     } catch (error) {
       console.error(error);
       alert("Erro ao enviar avaliação.");
@@ -101,32 +131,6 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       setIsSubmitting(false);
     }
   };
-
-  const OptionButton = ({
-    selected,
-    onClick,
-    icon,
-    label,
-    colorClass
-  }: {
-    selected: boolean,
-    onClick: () => void,
-    icon: string,
-    label: string,
-    colorClass: string
-  }) => (
-    <button
-      type="button"
-      onClick={() => { triggerHaptic(); onClick(); }}
-      className={`flex-1 py-3 rounded-xl border transition-all flex flex-col items-center justify-center gap-1 active:scale-95 ${selected
-        ? `${colorClass} text-white shadow-lg border-transparent transform scale-105`
-        : 'bg-slate-800 border-white/5 text-slate-400 hover:bg-slate-700'
-        }`}
-    >
-      <span className="text-xl">{icon}</span>
-      <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
-    </button>
-  );
 
   return (
     <div className="fixed inset-0 z-[500] flex items-end sm:items-center justify-center pointer-events-none">

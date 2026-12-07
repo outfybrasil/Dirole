@@ -71,7 +71,7 @@ export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onCl
 
                         <div className="border-t border-white/5 pt-4 mt-4">
                             <a
-                                href="mailto:privacidade@dirole.app?subject=Solicitação de Dados - Dirole"
+                                href="mailto:outfybrasil@gmail.com?subject=Solicitação de Dados - Dirole"
                                 className="flex items-center justify-center gap-2 w-full bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 font-black py-4 rounded-2xl transition-all text-[10px] uppercase tracking-widest border border-blue-500/20"
                             >
                                 <i className="fas fa-file-export"></i> Solicitar Cópia Completa

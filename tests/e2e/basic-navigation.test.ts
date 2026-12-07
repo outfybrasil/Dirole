@@ -1,129 +1,196 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 
-const MOCK_USER = {
-    id: 'test-user-123',
-    name: 'Playwright Tester',
-    nickname: 'TestBot',
-    email: 'test@dirole.app',
-    points: 100,
-    xp: 150,
-    level: 2,
-    avatar: 'https://i.pravatar.cc/150?u=testbot',
-    badges: [],
-    favorites: []
+const attachErrorCollectors = (page: Page) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+
+    page.on('pageerror', (err) => {
+        pageErrors.push(err.message || String(err));
+    });
+    page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+            const text = msg.text();
+            // Ignore expected offline/tile/network noise if any
+            if (!text.includes('tile.openstreetmap.org') && !text.includes('favicon')) {
+                consoleErrors.push(text);
+            }
+        }
+    });
+
+    return { pageErrors, consoleErrors };
 };
 
-test.beforeEach(async ({ page, context }) => {
-    // Mock Geolocation
-    await context.grantPermissions(['geolocation']);
-    await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
+test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
+    test('1. Login screen: single Google button, forgot password, register wizard, privacy policy, guest login', async ({ page, context }) => {
+        const { pageErrors } = attachErrorCollectors(page);
+        await context.grantPermissions(['geolocation']);
+        await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
 
-    // MOCK APPWRITE API
-    await page.route('**/account', async (route) => {
-        await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-                $id: MOCK_USER.id,
-                email: MOCK_USER.email,
-                name: MOCK_USER.name,
-                emailVerification: true,
-            }),
+        await page.goto('/');
+        await page.evaluate(() => {
+            localStorage.clear();
+            sessionStorage.clear();
         });
+        await page.reload();
+
+        // Wait for login screen
+        await expect(page.locator('text=BEM-VINDO')).toBeVisible({ timeout: 15000 });
+
+        // Exactly 1 Google login button
+        const googleButtons = page.locator('button', { hasText: /Google/i });
+        await expect(googleButtons).toHaveCount(1);
+
+        // Forgot password with empty email shows validation error
+        await page.getByRole('button', { name: 'Esqueceu a senha?' }).click();
+        await expect(page.locator('text=Digite seu e-mail acima primeiro')).toBeVisible();
+
+        // Register wizard step 1 password mismatch validation
+        await page.getByRole('button', { name: 'Cadastre-se' }).click();
+        await expect(page.locator('text=Criar Acesso')).toBeVisible();
+        await page.locator('input[type="email"]').fill('qa@dirole.app');
+        await page.locator('input[placeholder*="Senha (mín"]').fill('12345678');
+        await page.locator('input[placeholder="Confirmar Senha"]').fill('87654321');
+        await page.locator('#terms').check();
+        await page.getByRole('button', { name: 'Próximo' }).click();
+        await expect(page.locator('text=As senhas não coincidem.')).toBeVisible();
+        await page.getByRole('button', { name: 'Voltar' }).click();
+
+        // Privacy policy modal opens and closes
+        await page.getByRole('button', { name: 'Política de Privacidade', exact: true }).click();
+        await expect(page.locator('text=LI E CONCORDO')).toBeVisible();
+        await page.getByRole('button', { name: 'LI E CONCORDO' }).click();
+        await expect(page.locator('text=LI E CONCORDO')).toBeHidden();
+
+        // Guest login flow
+        await page.getByRole('button', { name: /Visitante/i }).click();
+        await page.locator('input[placeholder="Seu Apelido"]').fill('QA Tester');
+        await page.locator('#guestTerms').check();
+        await page.getByRole('button', { name: 'Entrar como Visitante' }).click();
+
+        // Should land on Map
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
+        expect(pageErrors).toEqual([]);
     });
 
-    await page.route('**/databases/*/collections/profiles/documents*', async (route) => {
-        await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-                total: 1,
-                documents: [{
-                    $id: 'doc-123',
-                    userId: MOCK_USER.id,
-                    name: MOCK_USER.name,
-                    nickname: MOCK_USER.nickname,
-                    avatar: MOCK_USER.avatar,
-                    points: MOCK_USER.points,
-                    xp: MOCK_USER.xp,
-                    level: MOCK_USER.level,
-                }]
-            }),
+    test('2. Map layout, no button overlap, FABs, Filter drawer, AddLocation modal', async ({ page, context }) => {
+        const { pageErrors } = attachErrorCollectors(page);
+        await context.grantPermissions(['geolocation']);
+        await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
+
+        await page.addInitScript(() => {
+            localStorage.setItem('dirole_user_profile', JSON.stringify({
+                id: 'guest_qa_1',
+                name: 'QA Tester',
+                nickname: 'QABot',
+                avatar: '😎',
+                points: 50,
+                xp: 50,
+                level: 1,
+                badges: [],
+                favorites: [],
+            }));
+            localStorage.setItem('dirole_onboarding_seen', 'true');
+            localStorage.setItem('dirole_lgpd_consent', 'accepted');
         });
+
+        await page.goto('/');
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
+
+        // Verify no overlap between header QR button and map FABs
+        const qrBox = await page.getByRole('button', { name: 'Abrir QR Code de amigos' }).boundingBox();
+        const addFabBox = await page.getByRole('button', { name: 'Adicionar novo local' }).boundingBox();
+        const gpsFabBox = await page.getByRole('button', { name: 'Centralizar no meu GPS' }).boundingBox();
+        const navBox = await page.locator('nav.bottom-nav').boundingBox();
+
+        expect(qrBox).not.toBeNull();
+        expect(addFabBox).not.toBeNull();
+        expect(gpsFabBox).not.toBeNull();
+        expect(navBox).not.toBeNull();
+
+        // FAB cluster must be well below header and above bottom nav
+        expect(gpsFabBox!.y).toBeGreaterThan(qrBox!.y + qrBox!.height + 50);
+        expect(addFabBox!.y + addFabBox!.height).toBeLessThanOrEqual(navBox!.y + 2);
+
+        // Open & close Filter Drawer
+        await page.getByRole('button', { name: 'Abrir filtros' }).click();
+        await expect(page.getByRole('heading', { name: /Filtros/i })).toBeVisible();
+        await page.locator('.fixed.inset-0.bg-black\\/70').click({ position: { x: 20, y: 20 } });
+
+        // Open & close Add Location Modal
+        await page.getByRole('button', { name: 'Adicionar novo local' }).click();
+        await expect(page.locator('text=Novo Rolê')).toBeVisible({ timeout: 5000 });
+        await page.locator('.fa-times').first().click();
+
+        // Click Refresh and GPS FABs
+        await page.getByRole('button', { name: 'Atualizar locais no mapa' }).click();
+        await page.getByRole('button', { name: 'Centralizar no meu GPS' }).click();
+
+        expect(pageErrors).toEqual([]);
     });
 
-    // Inject Mock Session into LocalStorage
-    await page.addInitScript((user) => {
-        window.localStorage.setItem('dirole_user_profile', JSON.stringify(user));
-        window.localStorage.setItem('dirole_onboarding_seen', 'true');
-    }, MOCK_USER);
+    test('3. Navigation tabs (LISTA, RANK, MAPA), LocationDetailsModal, Friends/QR modal, ProfileModal', async ({ page, context }) => {
+        const { pageErrors } = attachErrorCollectors(page);
+        await context.grantPermissions(['geolocation']);
+        await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
 
-    // Go to the landing page
-    await page.goto('/');
+        await page.addInitScript(() => {
+            localStorage.setItem('dirole_user_profile', JSON.stringify({
+                id: 'guest_qa_2',
+                name: 'QA Tester',
+                nickname: 'QABot',
+                avatar: '😎',
+                points: 50,
+                xp: 50,
+                level: 1,
+                badges: [],
+                favorites: [],
+            }));
+            localStorage.setItem('dirole_onboarding_seen', 'true');
+            localStorage.setItem('dirole_lgpd_consent', 'accepted');
+        });
 
-    // Wait for the splash screen to disappear and map to load
-    await page.waitForSelector('.leaflet-container', { state: 'visible', timeout: 20000 });
-});
+        await page.goto('/');
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
 
-test.describe('Authenticated User Flow', () => {
-    test('should load the app and show the map correctly', async ({ page }) => {
-        console.log('Testing Map Visibility...');
+        // Switch to LISTA
+        await page.locator('nav button', { hasText: 'LISTA' }).click();
+        await expect(page.getByRole('textbox', { name: /Buscando/i })).toBeVisible({ timeout: 10000 });
+
+        // Wait for at least one location card and open LocationDetailsModal
+        const firstCard = page.locator('button, div.cursor-pointer').filter({ hasText: /Avaliar|Ver|m|km/ }).first();
+        if (await firstCard.isVisible({ timeout: 10000 }).catch(() => false)) {
+            await firstCard.click();
+            const detailsVisible = await page.locator('text=Visão Geral').isVisible({ timeout: 5000 }).catch(() => false);
+            if (detailsVisible) {
+                await page.locator('button', { hasText: 'Galeria' }).click();
+                await expect(page.locator('button', { hasText: 'Adicionar Foto' })).toBeVisible();
+                await page.locator('button', { hasText: 'Stories' }).click();
+                await page.locator('button', { hasText: 'Agenda' }).click();
+                await page.locator('.fa-times').first().click();
+            }
+        }
+
+        // Switch to RANK
+        await page.locator('nav button', { hasText: 'RANK' }).click();
+        await expect(page.locator('text=Ranking')).toBeVisible({ timeout: 10000 });
+
+        // Switch back to MAPA
+        await page.locator('nav button', { hasText: 'MAPA' }).click();
         await expect(page.locator('.leaflet-container')).toBeVisible();
-        await expect(page.locator(`text=${MOCK_USER.nickname}`)).toBeVisible();
-        console.log('Map and Nickname visible.');
-    });
 
-    test('should navigate between tabs', async ({ page }) => {
-        // Switch to List
-        console.log('Navigating to LISTA...');
-        const listBtn = page.locator('nav button').filter({ hasText: 'LISTA' });
-        await listBtn.click({ force: true });
-        await page.waitForTimeout(1000); // Wait for transition
+        // Open QR / Friends Modal (guest view) and close
+        await page.getByRole('button', { name: 'Abrir QR Code de amigos' }).click();
+        await expect(page.locator('text=Amigos')).toBeVisible({ timeout: 5000 });
+        await page.locator('.fa-times').first().click();
 
-        await expect(page.locator('input[placeholder*="Buscando"]')).toBeVisible();
-        console.log('LISTA visible.');
+        // Open Profile Modal, navigate all 3 tabs (Status, Perfil, Ajustes), verify version 1.3.0
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await expect(page.getByRole('button', { name: /Ajustes/i })).toBeVisible({ timeout: 5000 });
+        await page.getByRole('button', { name: /Perfil$/i }).last().click();
+        await page.getByRole('button', { name: /Ajustes/i }).click();
+        await expect(page.locator('text=Versão 1.3.0')).toBeVisible({ timeout: 5000 });
+        await page.locator('.fa-times').first().click();
 
-        // Switch to Rank
-        console.log('Navigating to RANK...');
-        const rankBtn = page.locator('nav button').filter({ hasText: 'RANK' });
-        await rankBtn.click({ force: true });
-        await page.waitForTimeout(1000);
-
-        await expect(page.locator('text=RANKING')).toBeVisible();
-        console.log('RANK visible.');
-
-        // Switch to Map
-        console.log('Navigating back to MAPA...');
-        const mapBtn = page.locator('nav button').filter({ hasText: 'MAPA' });
-        await mapBtn.click({ force: true });
-        await page.waitForTimeout(1000);
-        await expect(page.locator('.leaflet-container')).toBeVisible();
-        console.log('Returned to MAPA.');
-    });
-});
-
-test.describe('Search and Interaction', () => {
-    test('should toggle filters', async ({ page }) => {
-        console.log('Testing Filters...');
-        // The filter button is in the right side FAB group
-        // In mobile it's often the second button in that group
-        const filterBtn = page.locator('.fa-sliders-h').first();
-        await filterBtn.click({ force: true });
-
-        await page.waitForTimeout(500);
-        await expect(page.locator('text=Filtros')).toBeVisible();
-
-        await page.locator('.fa-times').first().click({ force: true });
-        console.log('Filters toggled.');
-    });
-
-    test('should open profile modal', async ({ page }) => {
-        console.log('Opening Profile...');
-        await page.click(`text=${MOCK_USER.nickname}`, { force: true });
-        await expect(page.locator('text=Editar Perfil')).toBeVisible();
-
-        // Close using the X icon in modal
-        await page.locator('.fa-times').first().click({ force: true });
-        console.log('Profile closed.');
+        expect(pageErrors).toEqual([]);
     });
 });

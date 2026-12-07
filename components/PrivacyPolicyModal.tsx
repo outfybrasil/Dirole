@@ -26,7 +26,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
             </h2>
             <div className="flex items-center gap-2 mt-1">
               <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                ÚLTIMA ATUALIZAÇÃO: 25 DE NOVEMBRO DE 2025
+                ÚLTIMA ATUALIZAÇÃO: DEZEMBRO DE 2026
               </p>
             </div>
           </div>

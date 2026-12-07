@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { triggerHaptic } from '../services/mockService';
 
@@ -10,22 +10,25 @@ interface QRScannerModalProps {
 
 export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose, onScan }) => {
     const [scanError, setScanError] = useState<string | null>(null);
-    // const scannerRef = React.useRef<Html5Qrcode | null>(null); // Removed in favor of local variable in useEffect
+    const onScanRef = useRef(onScan);
+    onScanRef.current = onScan;
 
     useEffect(() => {
+        if (!isOpen) return;
+
         let isMounted = true;
         let scannerInstance: Html5Qrcode | null = null;
+        let startPromise: Promise<void> | null = null;
         let isScanning = false;
 
-        if (!isOpen) return;
+        setScanError(null);
 
         const startScanner = async () => {
             // Wait for modal animation/DOM
-            await new Promise(r => setTimeout(r, 500));
+            await new Promise(r => setTimeout(r, 400));
             if (!isMounted) return;
 
             try {
-                // Ensure element exists
                 if (!document.getElementById("reader")) {
                     console.warn("Reader element not found");
                     return;
@@ -34,7 +37,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
                 const scanner = new Html5Qrcode("reader");
                 scannerInstance = scanner;
 
-                await scanner.start(
+                startPromise = scanner.start(
                     { facingMode: "environment" },
                     {
                         fps: 10,
@@ -44,14 +47,21 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
                     (decodedText) => {
                         if (!isMounted) return;
                         triggerHaptic();
-                        onScan(decodedText);
-                        // Cleanup is handled by the useEffect return or manual close
+                        onScanRef.current(decodedText);
                     },
-                    (errorMessage) => {
-                        // ignore
+                    () => {
+                        // ignore frame decode errors
                     }
-                );
-                isScanning = true;
+                ).then(() => {
+                    isScanning = true;
+                    if (!isMounted) {
+                        scanner.stop().then(() => scanner.clear()).catch(() => {
+                            try { scanner.clear(); } catch { }
+                        });
+                    }
+                });
+
+                await startPromise;
             } catch (err) {
                 if (isMounted) {
                     console.warn("Start failed", err);
@@ -65,22 +75,17 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
         return () => {
             isMounted = false;
             if (scannerInstance) {
-                // Only stop if we actually started successfully
+                const instance = scannerInstance;
                 if (isScanning) {
-                    scannerInstance.stop().then(() => {
-                        return scannerInstance?.clear();
-                    }).catch(err => {
-                        console.warn("Cleanup error", err);
-                        // Force clear if stop fails
-                        try { scannerInstance?.clear(); } catch (e) { }
+                    instance.stop().then(() => instance.clear()).catch(() => {
+                        try { instance.clear(); } catch { }
                     });
-                } else {
-                    // If we didn't start, just clear
-                    try { scannerInstance.clear(); } catch (e) { }
+                } else if (!startPromise) {
+                    try { instance.clear(); } catch { }
                 }
             }
         };
-    }, [isOpen, onScan]);
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -114,7 +119,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
 
             </div>
             <style>{`
-                video {
+                #reader video {
                     object-fit: cover !important;
                     border-radius: 12px;
                     width: 100% !important;

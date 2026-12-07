@@ -23,9 +23,19 @@ export const StepCredentials: React.FC<StepCredentialsProps> = ({
     onNext, onBack
 }) => {
     const [showPass, setShowPass] = useState(false);
+    const [localError, setLocalError] = useState<string | null>(null);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (pass.length < 8) {
+            setLocalError('A senha deve ter pelo menos 8 caracteres.');
+            return;
+        }
+        if (pass !== confirmPass) {
+            setLocalError('As senhas não coincidem.');
+            return;
+        }
+        setLocalError(null);
         onNext();
     };
 
@@ -57,7 +67,7 @@ export const StepCredentials: React.FC<StepCredentialsProps> = ({
                     <input
                         type={showPass ? "text" : "password"}
                         value={pass}
-                        onChange={(e) => setPass(e.target.value)}
+                        onChange={(e) => { setPass(e.target.value); if (localError) setLocalError(null); }}
                         placeholder="Senha (mín. 8 caracteres)"
                         required
                         minLength={8}
@@ -77,7 +87,7 @@ export const StepCredentials: React.FC<StepCredentialsProps> = ({
                     <input
                         type={showPass ? "text" : "password"}
                         value={confirmPass}
-                        onChange={(e) => setConfirmPass(e.target.value)}
+                        onChange={(e) => { setConfirmPass(e.target.value); if (localError) setLocalError(null); }}
                         placeholder="Confirmar Senha"
                         required
                         minLength={8}
@@ -91,6 +101,12 @@ export const StepCredentials: React.FC<StepCredentialsProps> = ({
                         <i className={`fas ${showPass ? 'fa-eye-slash' : 'fa-eye'}`}></i>
                     </button>
                 </div>
+
+                {localError && (
+                    <p className="text-red-400 text-xs text-center font-bold bg-red-500/10 border border-red-500/20 p-2.5 rounded-xl">
+                        {localError}
+                    </p>
+                )}
             </div>
 
             {/* LGPD Consent */}

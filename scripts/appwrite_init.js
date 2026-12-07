@@ -9,17 +9,21 @@
  * 3. Execute: node scripts/appwrite_init.js
  */
 
-import { Client, Databases, Storage, ID } from 'node-appwrite';
-import fs from 'fs'; // Not strictly needed but good to have if we expand
+import { Client, Databases, Storage, Permission, Role } from 'node-appwrite';
 
 // --- CONFIGURAÇÃO ---
 const CONFIG = {
-    endpoint: 'https://nyc.cloud.appwrite.io/v1',
-    projectId: '697cfdd300371de0272e', // Seu Project ID
-    apiKey: 'standard_701f4a2505b5d2cf78cdae39ca9947db6306e14ef421895dc22b9bb364c0a1374b64b7b54891e4ec47069f3174dd644d84fc25ec0f19821c9969f7fb7ee2e40aab6685155cf57637d4ec0df4bd03100c4fec60843770490c29ad1bdb57c53cf320ab8f3e976b19f6d669f9e76b724e0cc25fcfa0583bd045e2368a9e6f762275',       // Crie uma API Key no Console (com escopos de databases.write, collections.write, attributes.write)
-    databaseId: '697cfe870008e83e4e81',        // ID do Banco
+    endpoint: process.env.APPWRITE_ENDPOINT || 'https://nyc.cloud.appwrite.io/v1',
+    projectId: process.env.APPWRITE_PROJECT_ID || '',
+    apiKey: process.env.APPWRITE_API_KEY || '',
+    databaseId: process.env.APPWRITE_DATABASE_ID || '',
     databaseName: 'Dirole'
 };
+
+if (!CONFIG.projectId || !CONFIG.apiKey || !CONFIG.databaseId) {
+    console.error('❌ Erro: Defina APPWRITE_PROJECT_ID, APPWRITE_DATABASE_ID e APPWRITE_API_KEY nas variáveis de ambiente.');
+    process.exit(1);
+}
 
 const client = new Client()
     .setEndpoint(CONFIG.endpoint)
@@ -59,8 +63,8 @@ const COLLECTIONS = [
             { key: 'name', type: 'string', size: 255, required: true },
             { key: 'address', type: 'string', size: 500, required: false },
             { key: 'type', type: 'string', size: 100, required: true },
-            { key: 'lat', type: 'float', required: true },
-            { key: 'lng', type: 'float', required: true },
+            { key: 'lat', type: 'float', required: true, min: -90, max: 90 },
+            { key: 'lng', type: 'float', required: true, min: -180, max: 180 },
             { key: 'image_url', type: 'string', size: 500, required: false },
             { key: 'verified', type: 'boolean', required: false, default: false },
             { key: 'votes_for_verification', type: 'integer', required: false, default: 0 },
@@ -160,7 +164,18 @@ async function setup() {
             console.log(`\n--- Configurando Coleção: ${col.id} ---`);
 
             try {
-                await databases.createCollection(CONFIG.databaseId, col.id, col.name, ["read(\"any\")", "create(\"any\")", "update(\"any\")"]);
+                const isPrivateCollection = ['friendships', 'invites', 'reports'].includes(col.id);
+                const collectionPermissions = [
+                    Permission.create(Role.users()),
+                    ...(isPrivateCollection ? [] : [Permission.read(Role.any())])
+                ];
+                await databases.createCollection(
+                    CONFIG.databaseId,
+                    col.id,
+                    col.name,
+                    collectionPermissions,
+                    true // documentSecurity enabled so document-level owner permissions apply
+                );
                 console.log(`✅ Coleção '${col.id}' criada.`);
             } catch (e) {
                 console.log(`ℹ️ Coleção '${col.id}' info: ${e.message}`);
@@ -174,7 +189,15 @@ async function setup() {
                     } else if (attr.type === 'integer') {
                         await databases.createIntegerAttribute(CONFIG.databaseId, col.id, attr.key, attr.required, 0, 1000000, attr.default);
                     } else if (attr.type === 'float') {
-                        await databases.createFloatAttribute(CONFIG.databaseId, col.id, attr.key, attr.required, -90, 180, attr.default);
+                        await databases.createFloatAttribute(
+                            CONFIG.databaseId,
+                            col.id,
+                            attr.key,
+                            attr.required,
+                            attr.min ?? -180,
+                            attr.max ?? 180,
+                            attr.default
+                        );
                     } else if (attr.type === 'boolean') {
                         await databases.createBooleanAttribute(CONFIG.databaseId, col.id, attr.key, attr.required, attr.default);
                     }
@@ -200,7 +223,15 @@ async function setup() {
         // 3. Criar Bucket de Armazenamento
         console.log(`\n--- Configurando Storage (Bucket) ---`);
         try {
-            await storage.createBucket(CONFIG.databaseId === 'avatars' ? ID.unique() : 'avatars', 'Avatares', ["read(\"any\")", "create(\"any\")", "update(\"any\")"]);
+            await storage.createBucket(
+                'avatars',
+                'Avatares',
+                [
+                    Permission.read(Role.any()),
+                    Permission.create(Role.users())
+                ],
+                true // fileSecurity enabled so only the uploader can update/delete their own files
+            );
             console.log(`✅ Bucket 'avatars' criado.`);
         } catch (e) {
             console.log(`ℹ️ Bucket 'avatars' info: ${e.message}`);

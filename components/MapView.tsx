@@ -66,6 +66,7 @@ interface MapViewProps {
   locations: Location[];
   userLocation: { lat: number; lng: number } | null;
   userAccuracy?: number;
+  gpsStatus?: 'searching' | 'ready' | 'unavailable';
   mapCenter?: { lat: number; lng: number } | null;
   onOpenDetails: (loc: Location) => void;
   onRegionChange?: (center: { lat: number; lng: number }, bounds: MapBounds) => void;
@@ -118,10 +119,17 @@ const MapEventHandler = ({ onRegionChange }: { onRegionChange?: (c: { lat: numbe
 }
 
 const EMPTY_OBJ = {};
+const USER_PIN_ICON = L.divIcon({
+  className: 'user-pin',
+  html: `<div class="w-4 h-4 rounded-full bg-blue-500 border-2 border-white shadow-lg pulse-ring"></div>`,
+  iconSize: [16, 16],
+});
+
 export const MapView = React.memo<MapViewProps>(({
   locations,
   userLocation,
   userAccuracy,
+  gpsStatus = 'ready',
   mapCenter,
   onOpenDetails,
   onRegionChange,
@@ -173,10 +181,8 @@ export const MapView = React.memo<MapViewProps>(({
 
         <TileLayer
           // @ts-ignore
-          attribution='&copy; OSM'
-          url={theme === 'dark'
-            ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"}
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
 
@@ -206,19 +212,16 @@ export const MapView = React.memo<MapViewProps>(({
           <Marker
             position={[userLocation.lat, userLocation.lng]}
             // @ts-ignore
-            icon={L.divIcon({
-              className: 'user-pin',
-              html: `<div class="w-4 h-4 rounded-full bg-blue-500 border-2 border-white shadow-lg pulse-ring"></div>`,
-              iconSize: [16, 16],
-            })}
+            icon={USER_PIN_ICON}
           />
         )}
 
         {markers}
       </MapContainer>
 
-      {!userLocation && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-red-500/90 text-white text-xs px-4 py-2 rounded-full z-[1000] backdrop-blur shadow-lg">
+      {gpsStatus === 'searching' && !userLocation && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-[#0f0518]/85 text-white text-xs font-semibold px-4 py-2 rounded-full z-[400] backdrop-blur-md border border-white/15 shadow-xl flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-dirole-primary animate-ping"></span>
           Buscando GPS...
         </div>
       )}

@@ -1,14 +1,14 @@
 
 import { Client, Storage, Permission, Role } from 'node-appwrite';
 
-const ENDPOINT = 'https://nyc.cloud.appwrite.io/v1';
-const PROJECT_ID = '697cfdd300371de0272e';
-const BUCKET_ID = 'avatars'; // We'll try to find or update this bucket
+const ENDPOINT = process.env.APPWRITE_ENDPOINT || 'https://nyc.cloud.appwrite.io/v1';
+const PROJECT_ID = process.env.APPWRITE_PROJECT_ID || '';
+const BUCKET_ID = process.env.APPWRITE_BUCKET_ID || 'avatars';
 
 const API_KEY = process.env.APPWRITE_API_KEY;
 
-if (!API_KEY) {
-    console.error("❌ Erro: APPWRITE_API_KEY não encontrada.");
+if (!API_KEY || !PROJECT_ID) {
+    console.error("❌ Erro: APPWRITE_API_KEY e APPWRITE_PROJECT_ID são obrigatórias.");
     process.exit(1);
 }
 
@@ -31,50 +31,28 @@ async function setupStorage() {
             // Update permissions for ANY existing bucket just in case
         });
 
-        if (buckets.total > 0) {
-            const targetBucket = buckets.buckets[0].$id;
-            console.log(`🔄 Atualizando permissões do bucket: ${targetBucket}...`);
-
-            await storage.updateBucket(
-                targetBucket,
-                buckets.buckets[0].name,
-                [
-                    Permission.read(Role.any()),
-                    Permission.create(Role.users()),
-                    Permission.update(Role.users()),
-                    Permission.delete(Role.users())
-                ],
-                false,
-                true,
-                undefined,
-                ['jpg', 'png', 'gif', 'jpeg', 'webp']
-            );
-            console.log("✅ Permissões atualizadas com sucesso!");
-        } else {
-            console.log("⚠️ Nenhum bucket encontrado. Você precisa criar um manualmente no Console do Appwrite se o plano permite.");
+        const targetBucket = buckets.buckets.find(b => b.$id === BUCKET_ID);
+        if (!targetBucket) {
+            console.log(`⚠️ Bucket '${BUCKET_ID}' não encontrado. Crie-o no Console do Appwrite ou via scripts/appwrite_init.js.`);
+            return;
         }
 
-        // Atualiza permissões para garantir que é público
-        console.log("🔄 Atualizando permissões do bucket...");
+        // Atualiza permissões com File Security habilitado para impedir que usuários alterem/apaguem arquivos de terceiros
+        console.log(`🔄 Atualizando permissões do bucket '${BUCKET_ID}'...`);
         await storage.updateBucket(
             BUCKET_ID,
-            'Avatars',
+            targetBucket.name || 'Avatars',
             [
-                Permission.read(Role.any()),    // QUALQUER UM pode ver (para carregar a img no app)
-                Permission.create(Role.users()), // Usuários logados podem criar (upload)
-                Permission.update(Role.users()), // Usuários podem atualizar
-                Permission.delete(Role.users())  // Usuários podem deletar
+                Permission.read(Role.any()),     // Leitura pública para exibir avatares/stories no app
+                Permission.create(Role.users())  // Apenas usuários autenticados podem fazer upload
             ],
-            false, // File Security (se true, as permissoes do arquivo sobrescrevem. Se false, bucket manda)
-            // Vamos deixar false para facilitar, ou true e setar permissão no arquivo.
-            // MELHOR: Enabled=false significa Permissões do Bucket valem para todos os arquivos.
-            // Vamos usar false (File Security Disabled) para que as regras do Bucket se apliquem a tudo.
-            true, // Enabled (Ativado)
-            undefined, // Max sizes
-            ['jpg', 'png', 'gif', 'jpeg', 'webp'] // Allowed extensions
+            true, // File Security habilitado: update/delete ficam restritos às permissões do próprio arquivo (dono)
+            true, // Enabled
+            10 * 1024 * 1024, // Max 10MB por arquivo
+            ['jpg', 'png', 'gif', 'jpeg', 'webp']
         );
 
-        console.log("✅ Bucket 'avatars' configurado para LEITURA PÚBLICA.");
+        console.log(`✅ Bucket '${BUCKET_ID}' configurado com leitura pública e fileSecurity=true.`);
 
     } catch (error) {
         console.error("❌ Erro ao configurar storage:", error.message);

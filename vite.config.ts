@@ -24,15 +24,15 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks: {
             'react-vendor': ['react', 'react-dom'],
-            'appwrite-vendor': ['appwrite'],
+            'supabase-vendor': ['@supabase/supabase-js'],
             'maps-vendor': ['leaflet', 'react-leaflet'],
-            'ui-vendor': ['lucide-react', 'framer-motion'] // Add any other large UI libs here
+            'ui-vendor': ['lucide-react', 'framer-motion']
           }
         }
       }
     },
     optimizeDeps: {
-      include: ['appwrite']
+      include: ['@supabase/supabase-js']
     }
   };
 });

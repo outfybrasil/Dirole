@@ -7,18 +7,21 @@ interface VerificationPendingScreenProps {
     onVerified: () => void;
 }
 
-export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps> = ({ email, onVerified }) => {
+export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps> = ({ email }) => {
     const [isLoading, setIsLoading] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
+    const [messageType, setMessageType] = useState<'success' | 'error'>('success');
 
     const handleResend = async () => {
         setIsLoading(true);
         triggerHaptic();
         try {
             await sendVerificationEmail();
+            setMessageType('success');
             setMessage("E-mail reenviado com sucesso! Verifique sua caixa de entrada.");
         } catch (error) {
             console.error(error);
+            setMessageType('error');
             setMessage("Erro ao reenviar e-mail. Tente novamente mais tarde.");
         } finally {
             setIsLoading(false);
@@ -47,7 +50,7 @@ export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps>
                 </p>
 
                 {message && (
-                    <div className={`mb-6 p-3 rounded-xl text-xs font-bold ${message.includes('Sucesso') ? 'bg-green-500/20 text-green-400 border border-green-500/30' : 'bg-red-500/20 text-red-400 border border-red-500/30'}`}>
+                    <div className={`mb-6 p-3 rounded-xl text-xs font-bold ${messageType === 'success' ? 'bg-green-500/20 text-green-400 border border-green-500/30' : 'bg-red-500/20 text-red-400 border border-red-500/30'}`}>
                         {message}
                     </div>
                 )}

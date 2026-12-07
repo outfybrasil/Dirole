@@ -24,24 +24,22 @@ const OnboardingModal = React.lazy(() => import('../components/OnboardingModal')
 const OwnerListModal = React.lazy(() => import('../components/OwnerListModal'));
 
 // Keep lightweight/critical components eager
-import { ActivityTicker } from '../components/ActivityTicker';
 import { Confetti } from '../components/Confetti';
 import { CookieConsent } from '../components/CookieConsent';
 import { InAppToast, ToastData } from '../components/InAppToast';
-import { PWAInstallBanner } from '../components/PWAInstallBanner';
 import { AuthFlow } from '../components/AuthFlow';
 import UserAvatar from '../components/UserAvatar';
 import { SearchBar } from '../components/SearchBar';
 import { RateAppModal } from '../components/RateAppModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, APPWRITE_DATABASE_ID, getPendingFriendRequests } from '../services/mockService';
-import { DEFAULT_LOCATION_IMAGES, INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
-import { getCurrentSession, signOut } from '../services/authService';
+import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests } from '../services/mockService';
+import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
+import { getCurrentSession, signOut, supabase } from '../services/authService';
 
 import { useDeepLinks } from '../hooks/useDeepLinks';
 import { useLocationTracking } from '../hooks/useLocationTracking';
-import { useAppwriteRealtime } from '../hooks/useAppwriteRealtime';
+import { useSupabaseRealtime } from '../hooks/useSupabaseRealtime';
 import { App } from '@capacitor/app';
 
 interface MobileLayoutProps {
@@ -208,10 +206,6 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     const currentMapBounds = useRef<MapBounds | null>(null);
     const REFRESH_THRESHOLD = 80;
 
-    // --- PWA INSTALL STATE ---
-    const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-    const [showInstallBanner, setShowInstallBanner] = useState(false);
-
     // --- SHARED HANDLERS ---
     const addToast = useCallback((toast: Omit<ToastData, 'id'>) => {
         const id = Math.random().toString(36).substr(2, 9);
@@ -251,9 +245,18 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         }
     }, []);
 
+    const audioContextRef = useRef<AudioContext | null>(null);
+
     const playNotificationSound = useCallback(() => {
         try {
-            const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            if (!audioContextRef.current) {
+                audioContextRef.current = new AudioCtx();
+            }
+            const audioContext = audioContextRef.current;
+            if (audioContext.state === 'suspended') {
+                audioContext.resume().catch(() => {});
+            }
             const oscillator = audioContext.createOscillator();
             const gainNode = audioContext.createGain();
             oscillator.connect(gainNode);
@@ -271,7 +274,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     // --- CUSTOM HOOKS ---
     useDeepLinks({ addToast });
 
-    const { handleForceLocationRefresh } = useLocationTracking({
+    const { handleForceLocationRefresh, gpsStatus } = useLocationTracking({
         currentUser,
         hasInitialLoad,
         setHasInitialLoad,
@@ -285,7 +288,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         triggerHaptic,
     });
 
-    useAppwriteRealtime({
+    useSupabaseRealtime({
         currentUser,
         setCurrentUser,
         playNotificationSound,
@@ -296,13 +299,52 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         fetchNotificationCount,
     });
 
+    // Sync when preloadedUser updates from App.tsx (e.g. after Google OAuth PKCE callback)
+    useEffect(() => {
+        if (preloadedUser) {
+            setCurrentUser(preloadedUser);
+            setIsAuthChecking(false);
+        }
+    }, [preloadedUser]);
+
     // --- INITIALIZATION ---
     useEffect(() => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, authSession) => {
+            if (authSession?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+                setIsEmailUnverified(!authSession.user.email_confirmed_at);
+                if (!authSession.user.email_confirmed_at) {
+                    setVerificationEmail(authSession.user.email || '');
+                }
+                const syncedUser = await syncUserProfile(authSession.user.id, {
+                    email: authSession.user.email || '',
+                    name:
+                        authSession.user.user_metadata?.name ||
+                        authSession.user.user_metadata?.full_name ||
+                        authSession.user.email?.split('@')[0] ||
+                        'Usuário',
+                    avatar:
+                        authSession.user.user_metadata?.avatar_url ||
+                        authSession.user.user_metadata?.picture,
+                });
+                if (syncedUser) setCurrentUser(syncedUser);
+                setIsAuthChecking(false);
+            } else if (event === 'SIGNED_OUT') {
+                setCurrentUser(null);
+                localStorage.removeItem('dirole_user_profile');
+                setIsAuthChecking(false);
+            }
+        });
+
         const initAuth = async () => {
             try {
                 const localProfile = getUserProfile();
                 if (localProfile) setCurrentUser(localProfile);
 
+                if (localProfile?.id?.startsWith('guest_') || !navigator.onLine) {
+                    return;
+                }
+
+                const isOAuthCallback = window.location.search.includes('code=') || window.location.hash.includes('access_token=');
                 const session = await getCurrentSession();
                 if (session) {
                     setIsEmailUnverified(!session.emailVerification);
@@ -313,7 +355,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                         name: session.name,
                     });
                     if (syncedUser) setCurrentUser(syncedUser);
-                } else {
+                } else if (!isOAuthCallback) {
                     setCurrentUser(null);
                     localStorage.removeItem('dirole_user_profile');
                 }
@@ -335,17 +377,10 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         const handleOpenAdd = () => { triggerHaptic(); setIsAddModalOpen(true); };
         window.addEventListener('open-add-location', handleOpenAdd);
 
-        const handleInstallPrompt = (e: any) => {
-            e.preventDefault();
-            setDeferredPrompt(e);
-            setShowInstallBanner(true);
-        };
-        window.addEventListener('beforeinstallprompt', handleInstallPrompt);
-
         return () => {
+            subscription.unsubscribe();
             clearTimeout(splashTimer);
             window.removeEventListener('open-add-location', handleOpenAdd);
-            window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
         };
     }, []);
 
@@ -428,8 +463,23 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             } catch (error) {
                 addToast({ title: "Erro", message: "Falha ao buscar usuário.", type: 'error' });
             }
-        } else if (decodedText.startsWith('http')) {
-            addToast({ title: "Link Detectado", message: "Abrir link externo?", type: 'info', actionLabel: "ABRIR", action: () => window.open(decodedText, '_blank') });
+        } else if (decodedText.startsWith('http://') || decodedText.startsWith('https://')) {
+            try {
+                const parsedUrl = new URL(decodedText);
+                if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
+                    addToast({
+                        title: "Link Detectado",
+                        message: `Abrir ${parsedUrl.hostname}?`,
+                        type: 'info',
+                        actionLabel: "ABRIR",
+                        action: () => window.open(parsedUrl.toString(), '_blank', 'noopener,noreferrer')
+                    });
+                } else {
+                    addToast({ title: "Link Bloqueado", message: "Protocolo não suportado.", type: 'error' });
+                }
+            } catch {
+                addToast({ title: "QR Code Inválido", message: "URL malformada.", type: 'error' });
+            }
         } else {
             addToast({ title: "QR Code Lido", message: decodedText, type: 'info' });
         }
@@ -522,34 +572,44 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 {toasts.map(toast => <InAppToast key={toast.id} toast={toast} onClose={removeToast} />)}
             </div>
 
-            <header className="bg-[#0f0518]/90 backdrop-blur-xl z-[60] pb-4 pt-[calc(env(safe-area-inset-top,40px)+4rem)] border-b border-white/5 flex justify-center sticky top-0 shrink-0 relative overflow-hidden" style={{ marginTop: '10px' }}>
-                <div className="w-full max-w-7xl flex justify-between items-center px-6 mt-2 antialiased">
-                    <div className="flex items-center gap-4 active:scale-95 transition-transform cursor-pointer" onClick={() => setActiveTab('map')}>
+            <header className="bg-[#0f0518]/95 backdrop-blur-xl z-[60] pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/10 flex justify-center sticky top-0 shrink-0 relative overflow-hidden">
+                <div className="w-full max-w-7xl flex justify-between items-center px-4 sm:px-6 antialiased">
+                    <div className="flex items-center gap-3 active:scale-95 transition-transform cursor-pointer" onClick={() => setActiveTab('map')}>
                         <div className="flex items-center justify-center shrink-0">
-                            <img src="/logo-cropped.png" className="w-10 h-10 object-contain drop-shadow-[0_0_15px_rgba(139,92,246,0.3)]" alt="Logo" />
+                            <img src="/logo-cropped.png" className="w-9 h-9 object-contain drop-shadow-[0_0_15px_rgba(139,92,246,0.3)]" alt="Logo" />
                         </div>
-                        <h1 className="text-3xl font-[1000] italic tracking-tighter text-white leading-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">DIROLE</h1>
+                        <h1 className="text-2xl sm:text-3xl font-[1000] italic tracking-tighter text-white leading-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">DIROLE</h1>
                     </div>
 
-                    <div className="flex items-center gap-4">
-                        {/* PROFILE BUTTON - BOLINHA COM RESPIRO */}
-                        <div className="w-12 h-12 flex items-center justify-center bg-white/5 backdrop-blur-md rounded-full border border-white/10 hover:bg-white/10 transition-all shadow-xl active:scale-90 cursor-pointer" onClick={() => { triggerHaptic(); setIsProfileModalOpen(true); }}>
-                            <div className="relative w-10 h-10 shrink-0">
-                                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-dirole-primary via-purple-500 to-dirole-secondary p-[2px] shadow-[0_0_15px_rgba(139,92,246,0.2)]">
+                    <div className="flex items-center gap-3">
+                        {/* PROFILE BUTTON */}
+                        <button
+                            type="button"
+                            aria-label="Abrir perfil"
+                            className="w-11 h-11 flex items-center justify-center bg-white/5 backdrop-blur-md rounded-full border border-white/10 hover:bg-white/10 transition-all shadow-lg active:scale-90"
+                            onClick={() => { triggerHaptic(); setIsProfileModalOpen(true); }}
+                        >
+                            <div className="relative w-9 h-9 shrink-0">
+                                <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-dirole-primary via-purple-500 to-dirole-secondary p-[2px] shadow-[0_0_15px_rgba(139,92,246,0.2)]">
                                     <UserAvatar avatar={currentUser.avatar} size="xs" className="border-none bg-slate-900 w-full h-full" />
                                 </div>
                                 <div className="absolute -bottom-1 -right-1 bg-[#0f0518] rounded-full p-[2px] shadow-lg">
-                                    <div className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center border border-white/20 shadow-inner">
-                                        <span className="text-[10px] font-black text-white leading-none tracking-tighter">{currentUser.level}</span>
+                                    <div className="w-4 h-4 rounded-full bg-slate-800 flex items-center justify-center border border-white/20 shadow-inner">
+                                        <span className="text-[9px] font-black text-white leading-none tracking-tighter">{currentUser.level}</span>
                                     </div>
                                 </div>
                                 {notificationCount > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[9px] font-black rounded-full flex items-center justify-center border-2 border-[#0f0518] shadow-lg z-10">{notificationCount}</span>}
                             </div>
-                        </div>
+                        </button>
 
-                        {/* QR CODE BUTTON - BOLINHA IGUAL */}
-                        <button onClick={() => { triggerHaptic(); setFriendsModalView('qr'); setFriendsModalTab('my_friends'); setIsFriendsModalOpen(true); }} className="w-12 h-12 bg-white/5 rounded-full flex items-center justify-center border border-white/10 hover:bg-white/10 active:scale-90 transition-all shadow-xl backdrop-blur-md group">
-                            <i className="fas fa-qrcode text-white/70 group-hover:text-white text-xl transition-all group-hover:scale-110"></i>
+                        {/* QR CODE BUTTON */}
+                        <button
+                            type="button"
+                            aria-label="Abrir QR Code de amigos"
+                            onClick={() => { triggerHaptic(); setFriendsModalView('qr'); setFriendsModalTab('my_friends'); setIsFriendsModalOpen(true); }}
+                            className="w-11 h-11 bg-white/5 rounded-full flex items-center justify-center border border-white/10 hover:bg-white/10 active:scale-90 transition-all shadow-lg backdrop-blur-md group"
+                        >
+                            <i className="fas fa-qrcode text-white/80 group-hover:text-white text-lg transition-all group-hover:scale-110"></i>
                         </button>
                     </div>
                 </div>
@@ -636,6 +696,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                     locations={filteredLocations}
                                     userLocation={userLocation}
                                     userAccuracy={userAccuracy}
+                                    gpsStatus={gpsStatus}
                                     mapCenter={mapTarget}
                                     onOpenDetails={handleOpenDetails}
                                     onRegionChange={handleRegionChange}
@@ -707,28 +768,61 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                         </div>
                     )}
 
-                    {/* MAP CONTROLS CLUSTER (Hidden when filtering) */}
+                    {/* MAP CONTROLS CLUSTER (Thumb-friendly bottom-right, above bottom nav) */}
                     {!showFilters && (
-                        <div className="fixed bottom-28 right-4 z-[90] pointer-events-none flex flex-col gap-3 items-end mb-[env(safe-area-inset-bottom)]">
-                            <button onClick={() => { triggerHaptic(); setIsAddModalOpen(true); }} className="w-12 h-12 rounded-xl bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white shadow-2xl active:scale-90 transition-all border border-white/30 flex items-center justify-center pointer-events-auto">
+                        <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] right-4 z-[90] pointer-events-none flex flex-col gap-2.5 items-end">
+                            <button
+                                type="button"
+                                aria-label="Centralizar no meu GPS"
+                                onClick={handleForceLocationRefresh}
+                                className="w-11 h-11 rounded-2xl bg-[#0f0518]/90 backdrop-blur-md text-white shadow-xl flex items-center justify-center border border-white/15 active:scale-90 transition-all pointer-events-auto"
+                            >
+                                <i className="fas fa-crosshairs text-base text-dirole-primary"></i>
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Atualizar locais no mapa"
+                                onClick={() => { triggerHaptic(); const lat = currentMapCenter?.lat || userLocation?.lat || INITIAL_CENTER.lat; const lng = currentMapCenter?.lng || userLocation?.lng || INITIAL_CENTER.lng; fetchData(lat, lng, currentMapBounds.current || undefined); }}
+                                className="w-11 h-11 rounded-2xl bg-[#0f0518]/90 backdrop-blur-md text-white shadow-xl flex items-center justify-center border border-white/15 active:scale-90 transition-all pointer-events-auto"
+                            >
+                                <i className={`fas fa-sync-alt text-sm ${isLoading ? 'animate-spin text-dirole-primary' : ''}`}></i>
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Abrir filtros"
+                                onClick={() => { triggerHaptic(); setShowFilters(true); }}
+                                className="relative w-11 h-11 rounded-2xl bg-[#0f0518]/90 backdrop-blur-md text-white shadow-xl flex items-center justify-center border border-white/15 active:scale-90 transition-all pointer-events-auto md:hidden"
+                            >
+                                <i className="fas fa-sliders-h text-base"></i>
+                                {(filters.types.length > 0 || filters.minVibe || filters.lowCost || filters.onlyOpen) && (
+                                    <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-dirole-secondary border-2 border-[#0f0518]"></span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Adicionar novo local"
+                                onClick={() => { triggerHaptic(); setIsAddModalOpen(true); }}
+                                className="w-12 h-12 rounded-2xl bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white shadow-[0_8px_24px_rgba(139,92,246,0.45)] active:scale-90 transition-all border border-white/25 flex items-center justify-center pointer-events-auto"
+                            >
                                 <i className="fas fa-plus text-lg"></i>
-                            </button>
-                            <button onClick={() => { triggerHaptic(); setShowFilters(true); }} className={`w-12 h-12 rounded-xl bg-slate-800 text-white shadow-2xl flex items-center justify-center transition-all border border-white/20 active:scale-95 pointer-events-auto`}>
-                                <i className="fas fa-sliders-h text-lg"></i>
-                            </button>
-                            <button onClick={() => { triggerHaptic(); const lat = currentMapCenter?.lat || userLocation?.lat || INITIAL_CENTER.lat; const lng = currentMapCenter?.lng || userLocation?.lng || INITIAL_CENTER.lng; fetchData(lat, lng, currentMapBounds.current || undefined); }} className="w-12 h-12 rounded-xl bg-slate-800 text-white shadow-2xl flex items-center justify-center border border-white/20 active:scale-95 pointer-events-auto">
-                                <i className={`fas fa-sync-alt text-sm ${isLoading ? 'animate-spin' : ''}`}></i>
                             </button>
                         </div>
                     )}
                 </>
             )}
 
-            <nav className="bottom-nav fixed bottom-0 left-0 right-0 bg-[#0f0518]/90 backdrop-blur-md border-t border-white/5 z-50 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
+            <nav className="bottom-nav fixed bottom-0 left-0 right-0 bg-[#0f0518]/95 backdrop-blur-xl border-t border-white/10 z-[80] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-10px_40px_rgba(0,0,0,0.6)]">
                 <div className="max-w-md mx-auto grid grid-cols-3 gap-1">
                     {['map', 'list', 'rank'].map((tab: any) => (
-                        <button key={tab} onClick={() => { triggerHaptic(); setActiveTab(tab); }} className={`flex flex-col items-center justify-center space-y-1 transition-all py-1 ${activeTab === tab ? 'text-dirole-primary' : 'text-slate-500 hover:text-slate-300'}`}>
-                            <div className={`p-1.5 rounded-xl transition-all ${activeTab === tab ? 'bg-dirole-primary/10 scale-110' : ''}`}><i className={`nav-icon fas ${tab === 'map' ? 'fa-map-marked-alt' : tab === 'list' ? 'fa-th-list' : 'fa-trophy'} text-lg`}></i></div>
+                        <button
+                            key={tab}
+                            type="button"
+                            onClick={() => { triggerHaptic(); setActiveTab(tab); }}
+                            className={`flex flex-col items-center justify-center space-y-1 transition-all py-1 rounded-xl ${activeTab === tab ? 'text-dirole-primary' : 'text-slate-400 hover:text-white'}`}
+                        >
+                            <div className={`px-3 py-1 rounded-xl transition-all ${activeTab === tab ? 'bg-dirole-primary/15 scale-105' : ''}`}>
+                                <i className={`nav-icon fas ${tab === 'map' ? 'fa-map-marked-alt' : tab === 'list' ? 'fa-th-list' : 'fa-trophy'} text-lg`}></i>
+                            </div>
                             <span className="nav-label text-[10px] font-black uppercase tracking-wider">{tab === 'map' ? 'MAPA' : tab === 'list' ? 'LISTA' : 'RANK'}</span>
                         </button>
                     ))}

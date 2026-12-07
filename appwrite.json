@@ -25,9 +25,9 @@
                     "$id": "profiles",
                     "$permissions": [
                         "read(\"any\")",
-                        "create(\"any\")",
-                        "update(\"any\")"
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Perfis de Usuário",
                     "enabled": true,
                     "attributes": [
@@ -124,14 +124,38 @@
                             "orders": [
                                 "ASC"
                             ]
+                        },
+                        {
+                            "key": "idx_nickname",
+                            "type": "unique",
+                            "status": "available",
+                            "attributes": [
+                                "nickname"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        },
+                        {
+                            "key": "idx_points",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "points"
+                            ],
+                            "orders": [
+                                "DESC"
+                            ]
                         }
                     ]
                 },
                 {
                     "$id": "locations",
                     "$permissions": [
-                        "read(\"any\")"
+                        "read(\"any\")",
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Locais/Roles",
                     "enabled": true,
                     "attributes": [
@@ -233,14 +257,51 @@
                             "default": "{}"
                         }
                     ],
-                    "indexes": []
+                    "indexes": [
+                        {
+                            "key": "idx_geo",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "lat",
+                                "lng"
+                            ],
+                            "orders": [
+                                "ASC",
+                                "ASC"
+                            ]
+                        },
+                        {
+                            "key": "idx_owner_id",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "owner_id"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        },
+                        {
+                            "key": "idx_name_fulltext",
+                            "type": "fulltext",
+                            "status": "available",
+                            "attributes": [
+                                "name"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        }
+                    ]
                 },
                 {
                     "$id": "reviews",
                     "$permissions": [
                         "read(\"any\")",
-                        "create(\"any\")"
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Avaliações",
                     "enabled": true,
                     "attributes": [
@@ -308,16 +369,37 @@
                             "array": false
                         }
                     ],
-                    "indexes": []
+                    "indexes": [
+                        {
+                            "key": "idx_locationId",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "locationId"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        },
+                        {
+                            "key": "idx_userId",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "userId"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        }
+                    ]
                 },
                 {
                     "$id": "friendships",
                     "$permissions": [
-                        "read(\"any\")",
-                        "create(\"any\")",
-                        "update(\"any\")",
-                        "delete(\"any\")"
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Relacionamentos/Amigos",
                     "enabled": true,
                     "attributes": [
@@ -344,15 +426,41 @@
                             "default": "pending"
                         }
                     ],
-                    "indexes": []
+                    "indexes": [
+                        {
+                            "key": "idx_requester_status",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "requester_id",
+                                "status"
+                            ],
+                            "orders": [
+                                "ASC",
+                                "ASC"
+                            ]
+                        },
+                        {
+                            "key": "idx_receiver_status",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "receiver_id",
+                                "status"
+                            ],
+                            "orders": [
+                                "ASC",
+                                "ASC"
+                            ]
+                        }
+                    ]
                 },
                 {
                     "$id": "invites",
                     "$permissions": [
-                        "read(\"any\")",
-                        "create(\"any\")",
-                        "update(\"any\")"
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Convites para Rolê",
                     "enabled": true,
                     "attributes": [
@@ -401,13 +509,28 @@
                             "default": "pending"
                         }
                     ],
-                    "indexes": []
+                    "indexes": [
+                        {
+                            "key": "idx_to_user_status",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "to_user_id",
+                                "status"
+                            ],
+                            "orders": [
+                                "ASC",
+                                "ASC"
+                            ]
+                        }
+                    ]
                 },
                 {
                     "$id": "reports",
                     "$permissions": [
-                        "create(\"any\")"
+                        "create(\"users\")"
                     ],
+                    "documentSecurity": true,
                     "name": "Denúncias",
                     "enabled": true,
                     "attributes": [
@@ -448,7 +571,19 @@
                             "default": "open"
                         }
                     ],
-                    "indexes": []
+                    "indexes": [
+                        {
+                            "key": "idx_status",
+                            "type": "key",
+                            "status": "available",
+                            "attributes": [
+                                "status"
+                            ],
+                            "orders": [
+                                "ASC"
+                            ]
+                        }
+                    ]
                 }
             ]
         }
@@ -458,9 +593,9 @@
             "$id": "avatars",
             "$permissions": [
                 "read(\"any\")",
-                "create(\"any\")",
-                "update(\"any\")"
+                "create(\"users\")"
             ],
+            "fileSecurity": true,
             "name": "Avatares",
             "enabled": true,
             "maximumFileSize": 10000000,
@@ -485,7 +620,7 @@
             "execute": [],
             "events": [],
             "schedule": "0 0 1 * *",
-            "timeout": 30,
+            "timeout": 120,
             "enabled": true,
             "logging": true
         },
@@ -499,6 +634,21 @@
             "events": [],
             "schedule": "0 * * * *",
             "timeout": 30,
+            "enabled": true,
+            "logging": true
+        },
+        {
+            "$id": "deleteUserAccount",
+            "name": "Delete User Account",
+            "runtime": "node-18.0",
+            "path": "functions/deleteUserAccount",
+            "entrypoint": "src/main.js",
+            "execute": [
+                "users"
+            ],
+            "events": [],
+            "schedule": "",
+            "timeout": 60,
             "enabled": true,
             "logging": true
         }

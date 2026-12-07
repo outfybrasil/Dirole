@@ -21,7 +21,7 @@ export const CookieConsent: React.FC = () => {
     if (!isVisible) return null;
 
     return (
-        <div className="fixed bottom-6 left-6 right-6 z-[10000] animate-slide-up">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] left-4 right-4 z-[450] animate-slide-up">
             <div className="bg-[#1a0b2e]/95 backdrop-blur-xl border border-white/10 rounded-[2rem] p-6 shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row items-center gap-6 max-w-4xl mx-auto">
                 <div className="flex-1 space-y-2 text-center sm:text-left">
                     <h3 className="text-white font-black text-sm uppercase tracking-widest flex items-center justify-center sm:justify-start gap-2">
