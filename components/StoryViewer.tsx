@@ -37,34 +37,32 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
     const currentStory = stories[currentIndex];
 
+    const currentIndexRef = useRef(currentIndex);
+    currentIndexRef.current = currentIndex;
+
     const handleNext = useCallback(() => {
         triggerHaptic();
-        setCurrentIndex((prev) => {
-            if (prev < stories.length - 1) {
-                setProgress(0);
-                return prev + 1;
-            }
+        if (currentIndexRef.current < stories.length - 1) {
+            setProgress(0);
+            setCurrentIndex(currentIndexRef.current + 1);
+        } else {
             onCloseRef.current();
-            return prev;
-        });
+        }
     }, [stories.length]);
 
     const handlePrevious = useCallback(() => {
         triggerHaptic();
-        setCurrentIndex((prev) => {
-            if (prev > 0) {
-                setProgress(0);
-                return prev - 1;
-            }
-            return prev;
-        });
+        if (currentIndexRef.current > 0) {
+            setProgress(0);
+            setCurrentIndex(currentIndexRef.current - 1);
+        }
     }, []);
 
     useEffect(() => {
         if (!isOpen || !currentStory) return;
 
         // Mark as viewed
-        if (!currentStory.viewedBy.includes(currentUserId)) {
+        if (!(currentStory.viewedBy || []).includes(currentUserId)) {
             onStoryViewedRef.current(currentStory.id);
         }
 

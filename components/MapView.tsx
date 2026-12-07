@@ -85,13 +85,25 @@ const RecenterMap = ({ center }: { center: { lat: number; lng: number } }) => {
   return null;
 };
 
-// Simplified Revalidator (Runs less often)
+// Revalidates Leaflet dimensions on mount and container resize (tab switch / sidebar toggle)
 const MapRevalidator = () => {
   const map = useMap();
   useEffect(() => {
-    // Only invalidate once on mount/change to fix grey tiles
     const timer = setTimeout(() => map.invalidateSize(), 300);
-    return () => clearTimeout(timer);
+    const container = map.getContainer();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      observer = new ResizeObserver(() => {
+        if (container.clientWidth > 0 && container.clientHeight > 0) {
+          map.invalidateSize();
+        }
+      });
+      observer.observe(container);
+    }
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [map]);
   return null;
 };

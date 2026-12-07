@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Location, Review, LocationEvent, GalleryItem, Story } from '../types';
 import { Thermometer } from './Thermometer';
 import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails } from '../services/mockService';
 import { StoryViewer } from './StoryViewer';
+import UserAvatar from './UserAvatar';
 
 interface LocationDetailsModalProps {
     location: Location | null;
@@ -530,9 +532,9 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                         </button>
 
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2 pointer-events-none">
-                            <div className="flex items-center gap-1">
-                                <span className="text-xs">{item.userAvatar}</span>
-                                <span className="text-[10px] text-white truncate max-w-[60px]">{item.userName}</span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                                <UserAvatar avatar={item.userAvatar} size="xs" className="w-5 h-5 shrink-0" />
+                                <span className="text-[10px] text-white truncate">{item.userName}</span>
                             </div>
                         </div>
                     </div>
@@ -782,7 +784,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     </div>
                 </div>
 
-                <div className="px-6 border-b border-white/5 flex gap-8 text-sm font-bold shrink-0 bg-[#0f0518]/50 backdrop-blur-md sticky top-0 z-40">
+                <div className="px-6 border-b border-white/5 flex gap-6 text-sm font-bold shrink-0 bg-[#0f0518]/50 backdrop-blur-md sticky top-0 z-40 overflow-x-auto no-scrollbar whitespace-nowrap">
                     <button
                         onClick={() => setActiveTab('overview')}
                         className={`py-4 relative transition-colors tracking-wide ${activeTab === 'overview' ? 'text-white' : 'text-slate-500 hover:text-slate-300'}`}
@@ -912,8 +914,8 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     )}
                 </div>
 
-                {/* Story Viewer */}
-                {isStoryViewerOpen && stories.length > 0 && (
+                {/* Story Viewer (portaled to document.body so modal transform doesn't clip fixed fullscreen) */}
+                {isStoryViewerOpen && stories.length > 0 && createPortal(
                     <StoryViewer
                         isOpen={isStoryViewerOpen}
                         stories={stories}
@@ -924,7 +926,8 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                             const user = getUserProfile();
                             if (user) markStoryAsViewed(storyId, user.id);
                         }}
-                    />
+                    />,
+                    document.body
                 )}
 
             </div>

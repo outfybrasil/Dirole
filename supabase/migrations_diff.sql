@@ -14,11 +14,15 @@ create index if not exists idx_profiles_nickname_lower on public.profiles (lower
 create index if not exists idx_locations_geo on public.locations (latitude, longitude);
 create index if not exists idx_locations_owner_id on public.locations (owner_id);
 create index if not exists idx_reviews_location_created on public.reviews (location_id, created_at desc);
+create index if not exists idx_reviews_user_location_created on public.reviews (user_id, location_id, created_at desc);
 create index if not exists idx_friendships_requester on public.friendships (requester_id, status);
 create index if not exists idx_friendships_receiver on public.friendships (receiver_id, status);
 create index if not exists idx_invites_to_user_status on public.invites (to_user_id, status);
+create index if not exists idx_invites_from_user on public.invites (from_user_id);
 create index if not exists idx_stories_location_expires on public.stories (location_id, expires_at desc);
+create index if not exists idx_stories_user_id on public.stories (user_id);
 create index if not exists idx_stories_expires_at on public.stories (expires_at);
+create index if not exists idx_business_claims_user_id on public.business_claims (user_id);
 create index if not exists idx_blocked_users_blocker on public.blocked_users (blocker_id);
 
 -- 3. Garantir Realtime para friendships e invites (idempotente)
@@ -89,6 +93,10 @@ begin
 end;
 $$;
 
+-- SEGURANÇA: Impedir que usuários anon/authenticated chamem RPCs administrativas diretamente
+revoke execute on function public.cleanup_expired_stories() from public, anon, authenticated;
+grant execute on function public.cleanup_expired_stories() to service_role;
+
 -- 6. RPC: Reset mensal do ranking
 create or replace function public.reset_monthly_ranking()
 returns void
@@ -102,3 +110,6 @@ begin
   delete from public.reports where status = 'closed' and created_at < now() - interval '30 days';
 end;
 $$;
+
+revoke execute on function public.reset_monthly_ranking() from public, anon, authenticated;
+grant execute on function public.reset_monthly_ranking() to service_role;

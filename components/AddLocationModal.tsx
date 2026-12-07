@@ -91,9 +91,9 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
       // Combine address and number
       const fullAddress = number ? `${address}, ${number}` : address;
 
-      // Upload local camera/gallery URI to Appwrite Storage before saving
+      // Upload local camera/gallery URI to Supabase Storage before saving
       let finalImageUrl = imageUrl;
-      if (imageUrl && /^(blob:|file:|capacitor:)/i.test(imageUrl)) {
+      if (imageUrl && /^(blob:|file:|capacitor:|https?:\/\/localhost\/_capacitor_file_)/i.test(imageUrl)) {
         const response = await fetch(imageUrl);
         const blob = await response.blob();
         const ext = blob.type.split('/')[1] || 'jpg';

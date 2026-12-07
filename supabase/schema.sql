@@ -335,6 +335,9 @@ begin
 end;
 $$;
 
+revoke execute on function public.cleanup_expired_stories() from public, anon, authenticated;
+grant execute on function public.cleanup_expired_stories() to service_role;
+
 -- Reset mensal do ranking (pode ser agendado via pg_cron: '0 0 1 * *')
 create or replace function public.reset_monthly_ranking()
 returns void
@@ -348,3 +351,6 @@ begin
   delete from public.reports where status = 'closed' and created_at < now() - interval '30 days';
 end;
 $$;
+
+revoke execute on function public.reset_monthly_ranking() from public, anon, authenticated;
+grant execute on function public.reset_monthly_ranking() to service_role;

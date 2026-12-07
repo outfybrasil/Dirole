@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { signUpWithEmail, signInWithEmail, signInWithGoogle, getCurrentSession, sendVerificationEmail, sendPasswordResetEmail } from '../services/authService';
-import { saveUserProfileLocal, triggerHaptic, syncUserProfile, isNicknameAvailable } from '../services/mockService';
+import { saveUserProfileLocal, triggerHaptic, syncUserProfile, isNicknameAvailable, uploadFile } from '../services/mockService';
 import { User } from '../types';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { RegisterWizard } from './Login/RegisterWizard';
@@ -78,12 +78,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
             }
         } catch (error: any) {
             console.error("[Login] Error:", error);
-            if (error.code === 401 || error.type === 'user_invalid_credentials') {
-                setErrorMsg("Senha incorreta ou usuário não encontrado.");
-            } else if (error.code === 429) {
-                setErrorMsg("Muitas tentativas. Tente novamente mais tarde.");
+            const msg = String(error?.message || '').toLowerCase();
+            if (
+                error?.status === 400 && msg.includes('invalid login credentials') ||
+                error?.code === 'invalid_credentials'
+            ) {
+                setErrorMsg("E-mail ou senha incorretos.");
+            } else if (msg.includes('email not confirmed') || error?.code === 'email_not_confirmed') {
+                setErrorMsg("Confirme seu e-mail antes de fazer login. Verifique sua caixa de entrada.");
+            } else if (error?.status === 429 || msg.includes('rate limit')) {
+                setErrorMsg("Muitas tentativas. Tente novamente em alguns minutos.");
             } else {
-                setErrorMsg(error.message || "Erro ao fazer login.");
+                setErrorMsg(error?.message || "Erro ao fazer login.");
             }
         } finally {
             setIsLoading(false);
@@ -300,7 +306,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
 
                                         // Calculate actual age from birth year for database storage
                                         const currentYear = new Date().getFullYear();
-                                        const calculatedAge = currentYear - parseInt(wAge);
+                                        const parsedYear = parseInt(wAge, 10);
+                                        const calculatedAge = Number.isFinite(parsedYear) ? currentYear - parsedYear : 18;
 
                                         // Set local state just in case existing error logic relies on it? 
                                         // Actually better to just call logic directly using the data from wizard.
@@ -325,7 +332,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                             let finalAvatar = wAvatar;
                                             if (data.avatarFile) {
                                                 try {
-                                                    const { uploadFile } = await import('../services/mockService');
                                                     finalAvatar = await uploadFile(data.avatarFile);
                                                 } catch (uploadErr) {
                                                     console.error("Failed to upload avatar, falling back to emoji", uploadErr);
@@ -354,10 +360,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
 
                                         } catch (error: any) {
                                             console.error(error);
-                                            if (error.message?.includes("already registered") || error.code === 409) {
+                                            const msg = String(error?.message || '').toLowerCase();
+                                            if (msg.includes('already registered') || error?.status === 422 || error?.code === 'user_already_exists') {
                                                 setErrorMsg("Este e-mail já está cadastrado.");
+                                            } else if (error?.status === 429 || msg.includes('rate limit')) {
+                                                setErrorMsg("Muitas tentativas. Tente novamente em alguns minutos.");
                                             } else {
-                                                setErrorMsg(error.message || "Erro ao criar conta.");
+                                                setErrorMsg(error?.message || "Erro ao criar conta.");
                                             }
                                             setIsLoading(false);
                                         }
@@ -368,7 +377,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                     )}
 
                     <div className="mt-8 text-center text-slate-400 text-sm">
-                        Não tem conta? {' '}
+                        {isRegistering ? 'Já tem conta?' : 'Não tem conta?'}{' '}
                         <button onClick={() => { resetForm(); setIsRegistering(!isRegistering); }} className="text-dirole-primary font-bold hover:underline">
                             {isRegistering ? 'Fazer Login' : 'Cadastre-se'}
                         </button>

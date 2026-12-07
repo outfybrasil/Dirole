@@ -39,6 +39,7 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
               <img
                 src={loc.imageUrl}
                 alt={loc.name}
+                loading="lazy"
                 className="w-full h-full object-cover transition-transform duration-[1.5s] cubic-bezier(0.16, 1, 0.3, 1) group-hover:scale-110"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#140a24] via-[#140a24]/30 to-transparent"></div>
@@ -67,6 +68,8 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
 
               {/* Favorite Button (Premium Heart) */}
               <button
+                type="button"
+                aria-label={isFav ? `Remover ${loc.name} dos favoritos` : `Adicionar ${loc.name} aos favoritos`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleFavorite(loc.id);
@@ -87,7 +90,7 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
                   <div className="flex items-center gap-3">
                     <p className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5 tracking-tight">
                       <i className="fas fa-map-marker-alt text-dirole-primary/60"></i>
-                      {loc.address.split(',')[0]}
+                      {(loc.address || 'Endereço não informado').split(',')[0]}
                     </p>
                     <span className="w-1 h-1 rounded-full bg-slate-700"></span>
                     <p className="text-[10px] font-black text-dirole-secondary tracking-widest uppercase">

@@ -222,9 +222,9 @@ export const sendLocalNotification = async (title: string, body: string, url: st
     if (Notification.permission === 'granted') {
         try {
             if ('serviceWorker' in navigator) {
-                const registration = await navigator.serviceWorker.ready;
-                if (registration) {
-                    return registration.showNotification(title, {
+                const registration = await navigator.serviceWorker.getRegistration();
+                if (registration && registration.active) {
+                    return await registration.showNotification(title, {
                         body,
                         icon: '/icon-192.png',
                         badge: '/icon-192.png',
@@ -235,12 +235,16 @@ export const sendLocalNotification = async (title: string, body: string, url: st
                     } as any);
                 }
             }
-            new Notification(title, {
+            const notification = new Notification(title, {
                 body,
                 icon: '/icon-192.png',
                 tag: 'dirole-notification',
                 data: { url },
             } as any);
+            notification.onclick = () => {
+                window.focus();
+                notification.close();
+            };
         } catch (e) {
             console.warn('Erro ao enviar notificação:', e);
         }
@@ -300,7 +304,7 @@ export const isNicknameAvailable = async (nickname: string, excludeUserId?: stri
         return !data || data.length === 0;
     } catch (e: any) {
         console.warn('[Supabase] isNicknameAvailable check failed:', e?.message || e);
-        return true;
+        return false;
     }
 };
 
@@ -479,9 +483,9 @@ export const updateUserProgress = async (userId: string, pointsToAdd: number) =>
 
         const currentBadges = safeJsonParse<Badge[]>(profile.badges, []);
         const newBadges = [...currentBadges];
-        if (!newBadges.some((b) => b.id === 'first_review')) {
+        if (!newBadges.some((b) => b.id === 'first_checkin' || b.id === 'first_review')) {
             newBadges.push({
-                id: 'first_review',
+                id: 'first_checkin',
                 icon: '🔥',
                 name: 'Primeiro Rolê',
                 description: 'Fez sua primeira avaliação no Dirole',
@@ -527,12 +531,19 @@ export const toggleFavorite = async (locationId: string): Promise<User | null> =
 
     if (!current.id.startsWith('guest_')) {
         try {
-            await supabase
+            const { error } = await supabase
                 .from('profiles')
                 .update({ favorites: updatedFavorites, updated_at: new Date().toISOString() })
                 .eq('user_id', current.id);
+            if (error) {
+                console.warn('[Supabase] toggleFavorite sync failed:', error.message);
+                localStorage.setItem('dirole_user_profile', JSON.stringify(current));
+                return current;
+            }
         } catch (e) {
             console.warn('[Supabase] toggleFavorite sync failed:', e);
+            localStorage.setItem('dirole_user_profile', JSON.stringify(current));
+            return current;
         }
     }
 
@@ -544,7 +555,7 @@ export const toggleFavorite = async (locationId: string): Promise<User | null> =
 export const getSuggestedUsers = (): FriendUser[] => [];
 
 export const searchUsers = async (query: string, currentUserId: string): Promise<FriendUser[]> => {
-    const clean = query.trim();
+    const clean = query.trim().replace(/[,().*\\]/g, '');
     if (!clean) return [];
 
     try {
@@ -737,13 +748,15 @@ export const getPendingInvites = async (userId: string): Promise<Invite[]> => {
             .order('created_at', { ascending: false })
             .limit(50);
 
-        if (error || !data) return [];
+        if (error || !data || data.length === 0) return [];
 
-        const senderIds = Array.from(new Set(data.map((i) => i.from_user_id)));
-        const { data: senders } = await supabase
-            .from('profiles')
-            .select('user_id, name, avatar')
-            .in('user_id', senderIds);
+        const senderIds = Array.from(new Set(data.map((i) => i.from_user_id).filter(Boolean)));
+        const { data: senders } = senderIds.length > 0
+            ? await supabase
+                .from('profiles')
+                .select('user_id, name, avatar')
+                .in('user_id', senderIds)
+            : { data: [] };
 
         const senderMap = new Map((senders || []).map((s) => [s.user_id, s]));
 
@@ -931,12 +944,11 @@ const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Pr
     out center 35;
   `;
 
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), 12000);
     try {
         const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
-        const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), 12000);
         const response = await fetch(url, { signal: controller.signal });
-        clearTimeout(id);
 
         if (!response.ok) return [];
         const text = await response.text();
@@ -949,14 +961,18 @@ const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Pr
             .filter((l: Location) => l.name && l.name !== 'Local Sem Nome');
     } catch {
         return [];
+    } finally {
+        clearTimeout(id);
     }
 };
 
 const fetchFromPhoton = async (lat: number, lng: number): Promise<Location[]> => {
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), 10000);
     try {
         const [res1, res2] = await Promise.all([
-            fetch(`https://photon.komoot.io/api/?q=bar&lat=${lat}&lon=${lng}&limit=10&lang=pt`),
-            fetch(`https://photon.komoot.io/api/?q=restaurante&lat=${lat}&lon=${lng}&limit=10&lang=pt`),
+            fetch(`https://photon.komoot.io/api/?q=bar&lat=${lat}&lon=${lng}&limit=10&lang=pt`, { signal: controller.signal }),
+            fetch(`https://photon.komoot.io/api/?q=restaurante&lat=${lat}&lon=${lng}&limit=10&lang=pt`, { signal: controller.signal }),
         ]);
         const data1 = res1.ok ? await res1.json() : { features: [] };
         const data2 = res2.ok ? await res2.json() : { features: [] };
@@ -965,13 +981,15 @@ const fetchFromPhoton = async (lat: number, lng: number): Promise<Location[]> =>
         );
     } catch {
         return [];
+    } finally {
+        clearTimeout(id);
     }
 };
 
 // --- LOCATIONS ---
 
 export const searchLocations = async (query: string, userLat: number, userLng: number): Promise<Location[]> => {
-    const clean = query.trim();
+    const clean = query.trim().replace(/[,().*\\]/g, '');
     if (!clean) return [];
 
     try {
@@ -1080,6 +1098,7 @@ export const createLocation = async (
         official_description: data.officialDescription || null,
         instagram: data.instagram || null,
         whatsapp: data.whatsapp || null,
+        ...(data.cnpj ? { cnpj: data.cnpj } : {}),
     };
 
     const { data: created, error } = await supabase
@@ -1101,7 +1120,11 @@ export const verifyLocation = async (id: string, userId?: string): Promise<Locat
             const { error: verErr } = await supabase
                 .from('verifications')
                 .insert({ location_id: id, user_id: userId });
-            if (verErr && verErr.code !== '23505') {
+            if (verErr) {
+                if (verErr.code === '23505') {
+                    // User already verified this location — do NOT increment again
+                    return null;
+                }
                 throw verErr;
             }
         }

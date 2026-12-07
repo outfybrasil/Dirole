@@ -124,18 +124,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         triggerHaptic();
 
         try {
-            console.log("[Profile] Iniciando salvamento...");
             let finalAvatar = avatar;
 
-            // 1. Upload do Avatar se for um caminho local
-            const isLocalPath = avatar.startsWith('blob:') || avatar.startsWith('file:') || avatar.startsWith('capacitor:');
+            // 1. Upload do Avatar se for um caminho local (web blob ou Capacitor webPath)
+            const isLocalPath = /^(blob:|file:|capacitor:|https?:\/\/localhost\/_capacitor_file_)/i.test(avatar);
             if (isLocalPath && currentUser && !currentUser.id.startsWith('guest_')) {
                 try {
                     const uploadedUrl = await uploadAvatar(currentUser.id, avatar);
                     if (uploadedUrl) finalAvatar = uploadedUrl;
                 } catch (upErr) {
-                    console.warn("[Profile] Falha no upload, usando padrão:", upErr);
-                    finalAvatar = '😎';
+                    console.warn("[Profile] Falha no upload do avatar:", upErr);
+                    finalAvatar = currentUser.avatar || '😎';
+                    if (onShowToast) onShowToast("Não foi possível enviar a foto; mantivemos o avatar anterior.", 'error');
                 }
             }
 
@@ -146,10 +146,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 avatar: finalAvatar
             };
 
-            // 2. Salvar Localmente (Garante persistência imediata)
-            localStorage.setItem('dirole_user_profile', JSON.stringify(updatedUser));
-
-            // 3. Atualizar no Appwrite
+            // 2. Atualizar no Supabase primeiro (antes de gravar no localStorage)
             if (!updatedUser.id.startsWith('guest_')) {
                 const result = await updateUserProfile(updatedUser.id, {
                     name: trimmedName,
@@ -164,13 +161,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 }
             }
 
+            // 3. Salvar localmente somente após confirmação
+            localStorage.setItem('dirole_user_profile', JSON.stringify(updatedUser));
+
             // 4. Fechar e Atualizar App
-            console.log("[Profile] Finalizando...");
             onSave(updatedUser);
-            if (onClose) onClose(); // Close modal on success
+            if (onClose) onClose();
             if (onShowToast) onShowToast("Perfil atualizado! 🚀", 'success');
-            // Force reload removed. Updating via state callbacks.
-            // window.location.reload();
 
         } catch (err: any) {
             console.error("[Profile] Erro crítico:", err);
@@ -182,9 +179,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     const handleLogout = async () => {
         triggerHaptic();
-        await signOut();
         if (onLogout) {
             onLogout();
+        } else {
+            await signOut();
         }
         onClose();
     };

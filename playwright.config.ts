@@ -47,7 +47,6 @@ export default defineConfig({
             name: 'chromium',
             use: {
                 ...devices['Desktop Chrome'],
-                channel: 'msedge',
                 viewport: { width: 390, height: 844 },
             },
         },

@@ -83,7 +83,7 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
                                     <div className="flex flex-col justify-center flex-1 min-w-0">
                                         <h3 className="text-white font-black text-lg uppercase tracking-tight truncate group-hover:text-yellow-500 transition-colors">{loc.name}</h3>
                                         <div className="flex items-center gap-2 mt-1">
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 truncate">{loc.address.split(',')[0]}</span>
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 truncate">{(loc.address || 'Endereço não informado').split(',')[0]}</span>
                                         </div>
                                     </div>
                                     <div className="flex items-center text-yellow-500/50 group-hover:text-yellow-500 transition-colors">

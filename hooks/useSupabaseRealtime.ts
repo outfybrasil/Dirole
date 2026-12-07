@@ -71,7 +71,9 @@ export const useSupabaseRealtime = ({
                         cb.addToast({
                             title: 'Novo Convite! 📩',
                             message: 'Alguém quer ser seu amigo no Dirole.',
-                            type: 'info',
+                            type: 'friend_request',
+                            actionLabel: 'Ver',
+                            action: () => cb.setIsNotificationsModalOpen(true),
                         });
                         cb.sendLocalNotification('🔔 Novo Convite!', 'Você recebeu um novo pedido de amizade!');
                         cb.fetchNotificationCount(userId);
@@ -119,11 +121,12 @@ export const useSupabaseRealtime = ({
                     cb.addToast({
                         title: 'Chamado pro Rolê! 🍻',
                         message: `Convite para ${row?.location_name || 'um local'}.`,
-                        type: 'info',
+                        type: 'invite',
                         actionLabel: 'Ver',
                         action: () => cb.setIsNotificationsModalOpen(true),
                     });
                     cb.sendLocalNotification('🍻 Chamado pro Rolê!', 'Você foi convidado para sair!');
+                    cb.fetchNotificationCount(userId);
                 }
             )
             .on(

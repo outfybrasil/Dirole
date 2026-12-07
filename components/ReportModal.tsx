@@ -46,11 +46,12 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       reporterId: currentUser?.id
     };
 
-    await submitReport(report);
+    try {
+      await submitReport(report);
 
-    // Abre o cliente de email
-    const subject = `Denúncia Dirole: ${targetType} - ${reason}`;
-    const body = `Olá, gostaria de denunciar o seguinte item no app Dirole:
+      // Abre o cliente de email
+      const subject = `Denúncia Dirole: ${targetType} - ${reason}`;
+      const body = `Olá, gostaria de denunciar o seguinte item no app Dirole:
     
 Tipo: ${targetType}
 ID do Alvo: ${targetId}
@@ -60,14 +61,19 @@ Detalhes Adicionais: ${details}
 
 Enviado por: ${currentUser?.name || 'Anônimo'} (${currentUser?.id || 'N/A'})`;
 
-    const mailtoLink = `mailto:outfybrasil@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      const mailtoLink = `mailto:outfybrasil@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
-    window.location.href = mailtoLink;
+      window.location.href = mailtoLink;
 
-    triggerHaptic([50, 50]);
-    setIsSubmitting(false);
-    onClose();
-    alert("Denúncia registrada! Seu aplicativo de e-mail foi aberto para confirmar o envio.");
+      triggerHaptic([50, 50]);
+      onClose();
+      alert("Denúncia registrada! Seu aplicativo de e-mail foi aberto para confirmar o envio.");
+    } catch (e) {
+      console.error('[Report] Failed to submit:', e);
+      alert("Erro ao registrar denúncia. Tente novamente.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

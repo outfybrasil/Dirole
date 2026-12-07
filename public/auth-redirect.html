@@ -92,9 +92,24 @@
         (function () {
             var params = new URLSearchParams(window.location.search);
             var code = params.get('code');
+            var errorParam = params.get('error_description') || params.get('error');
             var rawType = params.get('type') || 'oauth';
-            var type = (rawType === 'verify' || rawType === 'oauth') ? rawType : 'oauth';
+            var type = (rawType === 'verify' || rawType === 'oauth' || rawType === 'recovery') ? rawType : 'oauth';
             var hash = window.location.hash || '';
+
+            if (errorParam || hash.indexOf('error=') !== -1) {
+                var errMsg = errorParam || 'Falha na autenticação.';
+                document.getElementById('status').textContent = 'Erro: ' + errMsg;
+                var errLink = 'com.dirole.app://oauth/callback?error_description=' + encodeURIComponent(errMsg);
+                window.location.href = errLink;
+                setTimeout(function () {
+                    var link = document.getElementById('manual-link');
+                    link.href = errLink;
+                    link.textContent = 'Voltar para o App';
+                    link.style.display = 'inline-block';
+                }, 800);
+                return;
+            }
 
             if (code) {
                 var hostPath = type === 'verify' ? 'verify-email' : 'oauth/callback';

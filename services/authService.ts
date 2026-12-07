@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { supabase } from './supabaseClient';
 
 export { supabase };
@@ -7,6 +9,13 @@ const getAppRedirectUrl = (path = '') => {
     return path ? `${base}/${path.replace(/^\//, '')}` : base;
 };
 
+const getEmailVerificationRedirectUrl = () => {
+    if (Capacitor.isNativePlatform()) {
+        return getAppRedirectUrl('auth-redirect.html?type=verify');
+    }
+    return window.location.origin;
+};
+
 export const signUpWithEmail = async (email: string, pass: string, name: string) => {
     try {
         const { data, error } = await supabase.auth.signUp({
@@ -14,12 +23,12 @@ export const signUpWithEmail = async (email: string, pass: string, name: string)
             password: pass,
             options: {
                 data: { name },
-                emailRedirectTo: getAppRedirectUrl('auth-redirect.html?type=verify'),
+                emailRedirectTo: getEmailVerificationRedirectUrl(),
             },
         });
 
         if (error) throw error;
-        console.log('[Auth] Sign up successful for:', email);
+        console.log('[Auth] Sign up successful');
         return data.user;
     } catch (e: any) {
         console.error('[Auth] Sign up error:', e.message || e);
@@ -45,11 +54,9 @@ export const signInWithEmail = async (email: string, pass: string) => {
 
 export const signInWithGoogle = async () => {
     try {
-        const { Capacitor } = await import('@capacitor/core');
         const isNative = Capacitor.isNativePlatform();
 
         if (isNative) {
-            const { Browser } = await import('@capacitor/browser');
             const redirectTo = 'com.dirole.app://oauth/callback';
 
             const { data, error } = await supabase.auth.signInWithOAuth({
@@ -87,6 +94,7 @@ export const signOut = async () => {
         console.log('[Auth] Logout successful');
     } catch (e: any) {
         console.warn('[Auth] Remote logout failed (clearing local session anyway):', e?.message || e);
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     } finally {
         localStorage.removeItem('dirole_user_profile');
         window.location.reload();
@@ -108,7 +116,7 @@ export const sendVerificationEmail = async (emailOverride?: string) => {
             type: 'signup',
             email,
             options: {
-                emailRedirectTo: getAppRedirectUrl('auth-redirect.html?type=verify'),
+                emailRedirectTo: getEmailVerificationRedirectUrl(),
             },
         });
         if (error) throw error;
@@ -145,6 +153,8 @@ export const sendPasswordResetEmail = async (email: string) => {
 export const deleteCurrentAccount = async () => {
     const { error } = await supabase.rpc('delete_user_account');
     if (error) throw error;
+    localStorage.removeItem('dirole_user_profile');
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     return true;
 };
 

@@ -36,6 +36,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
 
                 const scanner = new Html5Qrcode("reader");
                 scannerInstance = scanner;
+                let hasScanned = false;
 
                 startPromise = scanner.start(
                     { facingMode: "environment" },
@@ -45,8 +46,10 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ isOpen, onClose,
                         aspectRatio: 1.0,
                     },
                     (decodedText) => {
-                        if (!isMounted) return;
+                        if (!isMounted || hasScanned) return;
+                        hasScanned = true;
                         triggerHaptic();
+                        scanner.stop().then(() => scanner.clear()).catch(() => {});
                         onScanRef.current(decodedText);
                     },
                     () => {

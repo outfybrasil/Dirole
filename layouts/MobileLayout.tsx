@@ -33,7 +33,7 @@ import { SearchBar } from '../components/SearchBar';
 import { RateAppModal } from '../components/RateAppModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests } from '../services/mockService';
+import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites } from '../services/mockService';
 import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
 import { getCurrentSession, signOut, supabase } from '../services/authService';
 
@@ -94,14 +94,8 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
     // --- HARDWARE BACK BUTTON HANDLING ---
     const handleBack = useCallback(() => {
-        // Priority order for closing modals
-        if (isDetailsModalOpen) { setIsDetailsModalOpen(false); return; }
-        if (isProfileModalOpen) { setIsProfileModalOpen(false); return; }
-        if (isFriendsModalOpen) { setIsFriendsModalOpen(false); return; }
-        if (isNotificationsModalOpen) { setIsNotificationsModalOpen(false); return; }
+        // Priority order for closing modals (top-most child modals first, then parent modals)
         if (isQRScannerOpen) { setIsQRScannerOpen(false); return; }
-        if (showFilters) { setShowFilters(false); return; }
-        if (isAddModalOpen) { setIsAddModalOpen(false); return; }
         if (isReviewModalOpen) { setIsReviewModalOpen(false); return; }
         if (isStoryCameraOpen) { setIsStoryCameraOpen(false); return; }
         if (isClaimModalOpen) { setIsClaimModalOpen(false); return; }
@@ -109,9 +103,15 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         if (isInviteModalOpen) { setIsInviteModalOpen(false); return; }
         if (isDataModalOpen) { setIsDataModalOpen(false); return; }
         if (isPrivacyModalOpen) { setIsPrivacyModalOpen(false); return; }
-        if (showOnboarding) { setShowOnboarding(false); return; }
         if (isRateModalOpen) { setIsRateModalOpen(false); return; }
+        if (showOnboarding) { setShowOnboarding(false); return; }
+        if (isNotificationsModalOpen) { setIsNotificationsModalOpen(false); return; }
+        if (isFriendsModalOpen) { setIsFriendsModalOpen(false); return; }
         if (isOwnerListOpen) { setIsOwnerListOpen(false); return; }
+        if (isAddModalOpen) { setIsAddModalOpen(false); return; }
+        if (isProfileModalOpen) { setIsProfileModalOpen(false); return; }
+        if (showFilters) { setShowFilters(false); return; }
+        if (isDetailsModalOpen) { setIsDetailsModalOpen(false); return; }
         if (showLogin) { setShowLogin(false); return; }
 
         // If no modal is open and on a different tab, go back to map
@@ -129,14 +129,19 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         showOnboarding, isRateModalOpen, isOwnerListOpen, showLogin, activeTab
     ]);
 
+    const handleBackRef = useRef(handleBack);
+    handleBackRef.current = handleBack;
+
     useEffect(() => {
+        let isMounted = true;
         const backListener = App.addListener('backButton', () => {
-            handleBack();
+            handleBackRef.current();
         });
         return () => {
+            isMounted = false;
             backListener.then(l => l.remove());
         };
-    }, [handleBack]);
+    }, []);
 
     // --- REVIEW REQUEST LOGIC ---
     const checkReviewRequest = useCallback(() => {
@@ -238,8 +243,11 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
     const fetchNotificationCount = useCallback(async (userId: string) => {
         try {
-            const pendingRequests = await getPendingFriendRequests(userId);
-            setNotificationCount(pendingRequests.length);
+            const [pendingRequests, pendingInvites] = await Promise.all([
+                getPendingFriendRequests(userId),
+                getPendingInvites(userId),
+            ]);
+            setNotificationCount(pendingRequests.length + pendingInvites.length);
         } catch (e) {
             console.error('[Notifications] Failed to fetch:', e);
         }
@@ -309,25 +317,31 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
     // --- INITIALIZATION ---
     useEffect(() => {
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, authSession) => {
+        let isActive = true;
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, authSession) => {
             if (authSession?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
-                setIsEmailUnverified(!authSession.user.email_confirmed_at);
-                if (!authSession.user.email_confirmed_at) {
-                    setVerificationEmail(authSession.user.email || '');
+                const user = authSession.user;
+                setIsEmailUnverified(!user.email_confirmed_at);
+                if (!user.email_confirmed_at) {
+                    setVerificationEmail(user.email || '');
                 }
-                const syncedUser = await syncUserProfile(authSession.user.id, {
-                    email: authSession.user.email || '',
-                    name:
-                        authSession.user.user_metadata?.name ||
-                        authSession.user.user_metadata?.full_name ||
-                        authSession.user.email?.split('@')[0] ||
-                        'Usuário',
-                    avatar:
-                        authSession.user.user_metadata?.avatar_url ||
-                        authSession.user.user_metadata?.picture,
-                });
-                if (syncedUser) setCurrentUser(syncedUser);
-                setIsAuthChecking(false);
+                // Defer Supabase DB call outside onAuthStateChange callback to prevent auth lock deadlock
+                setTimeout(async () => {
+                    if (!isActive) return;
+                    const syncedUser = await syncUserProfile(user.id, {
+                        email: user.email || '',
+                        name:
+                            user.user_metadata?.name ||
+                            user.user_metadata?.full_name ||
+                            user.email?.split('@')[0] ||
+                            'Usuário',
+                        avatar:
+                            user.user_metadata?.avatar_url ||
+                            user.user_metadata?.picture,
+                    });
+                    if (isActive && syncedUser) setCurrentUser(syncedUser);
+                    if (isActive) setIsAuthChecking(false);
+                }, 0);
             } else if (event === 'SIGNED_OUT') {
                 setCurrentUser(null);
                 localStorage.removeItem('dirole_user_profile');
@@ -345,8 +359,9 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 }
 
                 const isOAuthCallback = window.location.search.includes('code=') || window.location.hash.includes('access_token=');
-                const session = await getCurrentSession();
+                const session = await getCurrentSession({ throwOnNetworkError: true });
                 if (session) {
+                    if (!isActive) return;
                     setIsEmailUnverified(!session.emailVerification);
                     if (session.emailVerification === false) setVerificationEmail(session.email);
 
@@ -354,15 +369,16 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                         email: session.email,
                         name: session.name,
                     });
-                    if (syncedUser) setCurrentUser(syncedUser);
+                    if (isActive && syncedUser) setCurrentUser(syncedUser);
                 } else if (!isOAuthCallback) {
+                    if (!isActive) return;
                     setCurrentUser(null);
                     localStorage.removeItem('dirole_user_profile');
                 }
             } catch (err) {
-                // Silently fail auth check if needed
+                // Keep cached localProfile on transient network errors
             } finally {
-                setIsAuthChecking(false);
+                if (isActive) setIsAuthChecking(false);
             }
         };
 
@@ -378,9 +394,14 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         window.addEventListener('open-add-location', handleOpenAdd);
 
         return () => {
+            isActive = false;
             subscription.unsubscribe();
             clearTimeout(splashTimer);
             window.removeEventListener('open-add-location', handleOpenAdd);
+            if (audioContextRef.current) {
+                audioContextRef.current.close().catch(() => {});
+                audioContextRef.current = null;
+            }
         };
     }, []);
 
@@ -440,7 +461,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         setIsFriendsModalOpen(false);
         setIsReviewModalOpen(false);
         setIsDetailsModalOpen(false);
-        try { await signOut(); } catch (e) { console.warn('Appwrite logout failed', e); }
+        try { await signOut(); } catch (e) { console.warn('Logout failed', e); }
     }, []);
 
     const handleQRScan = async (decodedText: string) => {
@@ -598,8 +619,26 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                         <span className="text-[9px] font-black text-white leading-none tracking-tighter">{currentUser.level}</span>
                                     </div>
                                 </div>
-                                {notificationCount > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[9px] font-black rounded-full flex items-center justify-center border-2 border-[#0f0518] shadow-lg z-10">{notificationCount}</span>}
                             </div>
+                        </button>
+
+                        {/* NOTIFICATIONS BUTTON */}
+                        <button
+                            type="button"
+                            aria-label="Abrir notificações"
+                            onClick={() => {
+                                triggerHaptic();
+                                requestNotificationPermission();
+                                setIsNotificationsModalOpen(true);
+                            }}
+                            className="relative w-11 h-11 bg-white/5 rounded-full flex items-center justify-center border border-white/10 hover:bg-white/10 active:scale-90 transition-all shadow-lg backdrop-blur-md group"
+                        >
+                            <i className="fas fa-bell text-white/80 group-hover:text-white text-lg transition-all group-hover:scale-110"></i>
+                            {notificationCount > 0 && (
+                                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[9px] font-black rounded-full flex items-center justify-center border-2 border-[#0f0518] shadow-lg z-10">
+                                    {notificationCount}
+                                </span>
+                            )}
                         </button>
 
                         {/* QR CODE BUTTON */}
@@ -624,7 +663,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             </header>
 
             {/* REMOVED pb-32 HERE: Only applied if activeTab === 'list' handled inside list view or conditionally here */}
-            <div ref={scrollContainerRef} className={`flex-1 relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth ${activeTab === 'list' ? 'pb-32' : 'pb-0'}`} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+            <div ref={scrollContainerRef} className={`flex-1 relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth ${activeTab === 'list' || activeTab === 'rank' ? 'pb-32' : 'pb-0'}`} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
                 <div className="absolute left-0 right-0 flex justify-center pointer-events-none z-[60]" style={{ top: -60, transform: `translateY(${pullY}px)`, transition: isRefreshing ? 'transform 0.2s ease-out' : 'transform 0s' }}>
                     <div className="bg-slate-800 rounded-full p-2 shadow-lg border border-white/10 flex items-center justify-center w-10 h-10"><i className={`fas fa-sync-alt text-dirole-primary ${isRefreshing || pullY > REFRESH_THRESHOLD ? 'animate-spin' : ''}`} style={{ transform: `rotate(${pullY * 2}deg)` }}></i></div>
                 </div>
@@ -657,14 +696,14 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                 </div>
 
                                 <div className="flex-1 overflow-y-auto sidebar-scroll">
-                                    <FilterBar
-                                        filters={filters}
-                                        onChange={setFilters}
-                                        onSearch={handleTextSearch}
-                                        onClose={() => setShowFilters(false)}
-                                    />
-                                    <div className="h-px bg-white/5 mx-6 my-4"></div>
                                     <Suspense fallback={<div className="p-4 text-center"><i className="fas fa-spinner animate-spin"></i></div>}>
+                                        <FilterBar
+                                            filters={filters}
+                                            onChange={setFilters}
+                                            onSearch={handleTextSearch}
+                                            onClose={() => setShowFilters(false)}
+                                        />
+                                        <div className="h-px bg-white/5 mx-6 my-4"></div>
                                         <ListView
                                             locations={filteredLocations}
                                             onCheckIn={handleCheckIn}
@@ -754,13 +793,13 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                     {showFilters && (
                         <div className={`
                             z-[900] transition-transform duration-300 ease-out md:hidden
-                            translate-y-0
+                            translate-y-0 flex flex-col
                             fixed bottom-0 left-0 right-0 h-[75vh]
                             bg-[#1a0b2e] rounded-t-[2.5rem]
                             shadow-[0_-20px_60px_rgba(0,0,0,1)] border-t border-white/20
                         `}>
-                            <div className="w-12 h-1.5 bg-white/30 rounded-full mx-auto mt-4 mb-2"></div>
-                            <div className="flex-1 overflow-y-auto sidebar-scroll h-full pb-10">
+                            <div className="w-12 h-1.5 bg-white/30 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+                            <div className="flex-1 overflow-y-auto sidebar-scroll min-h-0 pb-10">
                                 <Suspense fallback={<div className="p-4 text-center text-slate-500">Loading Filters...</div>}>
                                     <FilterBar filters={filters} onChange={setFilters} onSearch={handleTextSearch} onClose={() => setShowFilters(false)} />
                                 </Suspense>
@@ -847,7 +886,14 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 {isReportModalOpen && reportTarget && <ReportModal isOpen={isReportModalOpen} onClose={() => setIsReportModalOpen(false)} targetId={reportTarget.id} targetType={reportTarget.type} targetName={reportTarget.name} currentUser={currentUser} />}
                 {isPrivacyModalOpen && <PrivacyPolicyModal isOpen={isPrivacyModalOpen} onClose={() => setIsPrivacyModalOpen(false)} />}
                 {isDataModalOpen && <DataPrivacyModal isOpen={isDataModalOpen} onClose={() => setIsDataModalOpen(false)} currentUser={currentUser} />}
-                {isNotificationsModalOpen && <NotificationsModal isOpen={isNotificationsModalOpen} onClose={() => setIsNotificationsModalOpen(false)} currentUser={currentUser} />}
+                {isNotificationsModalOpen && (
+                    <NotificationsModal
+                        isOpen={isNotificationsModalOpen}
+                        onClose={() => setIsNotificationsModalOpen(false)}
+                        currentUser={currentUser}
+                        onCountChange={setNotificationCount}
+                    />
+                )}
                 {isQRScannerOpen && <QRScannerModal isOpen={isQRScannerOpen} onClose={() => setIsQRScannerOpen(false)} onScan={handleQRScan} />}
                 {showOnboarding && <OnboardingModal isOpen={showOnboarding} onClose={() => setShowOnboarding(false)} />}
 

@@ -1,5 +1,6 @@
-const CACHE_NAME = 'dirole-v1.1.0';
+const CACHE_NAME = 'dirole-v1.3.1';
 const ASSETS_TO_CACHE = [
+    '/index.html',
     '/manifest.json',
     '/icon-192.png',
     '/icon-512.png'
@@ -40,6 +41,15 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    // Never cache OAuth / verification callbacks or URLs containing auth codes/tokens
+    if (
+        url.pathname === '/auth-redirect.html' ||
+        url.searchParams.has('code') ||
+        url.searchParams.has('token')
+    ) {
+        return;
+    }
+
     // Network-First for HTML / navigation requests so new deploys never serve stale index.html
     const isNavigation =
         event.request.mode === 'navigate' ||
@@ -73,7 +83,7 @@ self.addEventListener('fetch', (event) => {
                     }
                     return networkResponse;
                 })
-                .catch(() => cachedResponse);
+                .catch(() => cachedResponse || new Response('Offline', { status: 503, statusText: 'Service Unavailable' }));
 
             return cachedResponse || networkFetch;
         })
@@ -115,6 +125,9 @@ self.addEventListener('notificationclick', (event) => {
         self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
             for (const client of clientList) {
                 if (client.url && 'focus' in client) {
+                    if ('navigate' in client && targetUrl && targetUrl !== '/') {
+                        client.navigate(targetUrl).catch(() => {});
+                    }
                     return client.focus();
                 }
             }

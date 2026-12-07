@@ -6,9 +6,10 @@ interface NotificationsModalProps {
     isOpen: boolean;
     onClose: () => void;
     currentUser: User;
+    onCountChange?: (totalCount: number) => void;
 }
 
-export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, onClose, currentUser }) => {
+export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, onClose, currentUser, onCountChange }) => {
     const [invites, setInvites] = useState<Invite[]>([]);
     const [friendRequests, setFriendRequests] = useState<FriendUser[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -17,19 +18,23 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     const fetchNotifications = useCallback(async () => {
         setIsLoading(true);
         try {
-            // 1. Fetch pending invites
-            const inviteData = await getPendingInvites(currentUser.id);
+            // 1. Fetch pending invites & friend requests in parallel
+            const [inviteData, validRequests] = await Promise.all([
+                getPendingInvites(currentUser.id),
+                getPendingFriendRequests(currentUser.id),
+            ]);
             setInvites(inviteData);
-
-            // 2. Fetch pending friend requests
-            const validRequests = await getPendingFriendRequests(currentUser.id);
             setFriendRequests(validRequests);
+            onCountChange?.(inviteData.length + validRequests.length);
+            if (validRequests.length === 0 && inviteData.length > 0) {
+                setActiveTab('invites');
+            }
         } catch (e) {
             console.error("[Notifications] Error in fetchNotifications:", e);
         } finally {
             setIsLoading(false);
         }
-    }, [currentUser.id]);
+    }, [currentUser.id, onCountChange]);
 
     useEffect(() => {
         if (isOpen) {
@@ -42,7 +47,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         try {
             const success = await updateInviteStatus(inviteId, status);
             if (success) {
-                setInvites(prev => prev.filter(i => i.id !== inviteId));
+                const nextInvites = invites.filter(i => i.id !== inviteId);
+                setInvites(nextInvites);
+                onCountChange?.(nextInvites.length + friendRequests.length);
             }
         } catch (e) {
             console.error(e);
@@ -53,7 +60,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         triggerHaptic();
         const success = await respondToFriendRequest(friendshipId, accept);
         if (success) {
-            setFriendRequests(prev => prev.filter(f => f.friendshipId !== friendshipId));
+            const nextRequests = friendRequests.filter(f => f.friendshipId !== friendshipId);
+            setFriendRequests(nextRequests);
+            onCountChange?.(invites.length + nextRequests.length);
         }
     };
 
@@ -62,7 +71,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     return (
         <div className="fixed inset-0 z-[600] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}></div>
-            <div className="bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col max-h-[85vh] overflow-hidden">
+            <div className="relative bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col max-h-[85vh] overflow-hidden">
 
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 

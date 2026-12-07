@@ -28,8 +28,14 @@ if ($devices -match "emulator-") {
     adb wait-for-device
 }
 
+# Garantir cleartext habilitado no capacitor.config.ts em modo dev
+$env:NODE_ENV = "development"
+
 # Sincronizar com Android
 Write-Host "`nSincronizando com Android..." -ForegroundColor Yellow
+if (-not (Test-Path "android")) {
+    npx cap add android
+}
 npx cap sync android
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Erro na sincronizacao!" -ForegroundColor Red

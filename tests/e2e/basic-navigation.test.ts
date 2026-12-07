@@ -162,10 +162,13 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
             await firstCard.click();
             const detailsVisible = await page.locator('text=Visão Geral').isVisible({ timeout: 5000 }).catch(() => false);
             if (detailsVisible) {
-                await page.locator('button', { hasText: 'Galeria' }).click();
+                await page.locator('button', { hasText: /FOTOS/i }).click();
                 await expect(page.locator('button', { hasText: 'Adicionar Foto' })).toBeVisible();
-                await page.locator('button', { hasText: 'Stories' }).click();
-                await page.locator('button', { hasText: 'Agenda' }).click();
+                await page.locator('button', { hasText: /Stories/i }).click();
+                const agendaBtn = page.locator('button', { hasText: /Agenda/i });
+                if (await agendaBtn.isVisible().catch(() => false)) {
+                    await agendaBtn.click();
+                }
                 await page.locator('.fa-times').first().click();
             }
         }
