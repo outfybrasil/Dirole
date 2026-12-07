@@ -3,7 +3,12 @@ import { test, expect, Page } from '@playwright/test';
 const attachErrorCollectors = (page: Page) => {
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
+    const nativeDialogs: string[] = [];
 
+    page.on('dialog', async (dialog) => {
+        nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`);
+        await dialog.dismiss();
+    });
     page.on('pageerror', (err) => {
         pageErrors.push(err.message || String(err));
     });
@@ -17,7 +22,7 @@ const attachErrorCollectors = (page: Page) => {
         }
     });
 
-    return { pageErrors, consoleErrors };
+    return { pageErrors, consoleErrors, nativeDialogs };
 };
 
 test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
@@ -129,7 +134,7 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
     });
 
     test('3. Navigation tabs (LISTA, RANK, MAPA), LocationDetailsModal, Friends/QR modal, ProfileModal', async ({ page, context }) => {
-        const { pageErrors } = attachErrorCollectors(page);
+        const { pageErrors, nativeDialogs } = attachErrorCollectors(page);
         await context.grantPermissions(['geolocation']);
         await context.setGeolocation({ latitude: -25.4284, longitude: -49.2733 });
 
@@ -173,9 +178,14 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
             }
         }
 
-        // Switch to RANK
+        // Switch to RANK and verify Ao Vivo live feed (no "Em breve" placeholder)
         await page.locator('nav button', { hasText: 'RANK' }).click();
         await expect(page.locator('text=Ranking')).toBeVisible({ timeout: 10000 });
+        const liveTab = page.locator('button', { hasText: /Ao Vivo/i });
+        if (await liveTab.isVisible().catch(() => false)) {
+            await liveTab.click();
+            await expect(page.locator('text=Em breve')).toHaveCount(0);
+        }
 
         // Switch back to MAPA
         await page.locator('nav button', { hasText: 'MAPA' }).click();
@@ -195,5 +205,6 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         await page.locator('.fa-times').first().click();
 
         expect(pageErrors).toEqual([]);
+        expect(nativeDialogs).toEqual([]);
     });
 });
