@@ -1,4 +1,5 @@
 import { supabase, SUPABASE_AVATARS_BUCKET } from './supabaseClient';
+import { showAlert } from './dialogService';
 import { Location, LocationType, Review, User, FriendUser, FriendshipStatus, Badge, Invite, LocationEvent, GalleryItem, Report, Route, MapBounds, ActivityFeedItem } from '../types';
 import { DEFAULT_LOCATION_IMAGES, LEVEL_THRESHOLDS } from '../constants';
 
@@ -1249,7 +1250,7 @@ export const getReviewsForLocation = async (locationId: string): Promise<Review[
 export const submitReview = async (review: Review, locationContext?: Location): Promise<boolean> => {
     try {
         if (!review.userId || review.userId.startsWith('guest_')) {
-            alert('Faça login para enviar avaliações!');
+            void showAlert('Faça login para enviar avaliações!', { title: 'Login necessário' });
             return false;
         }
 
@@ -1279,7 +1280,7 @@ export const submitReview = async (review: Review, locationContext?: Location): 
             .limit(1);
 
         if (existing && existing.length > 0) {
-            alert('Você já avaliou este local nas últimas 24 horas.');
+            void showAlert('Você já avaliou este local nas últimas 24 horas.', { title: 'Avaliação recente' });
             return false;
         }
 
@@ -1366,6 +1367,38 @@ export const getLeaderboard = async (
 };
 
 export const generateMockActivity = (): ActivityFeedItem | null => null;
+
+export const getRecentActivity = async (limit: number = 20): Promise<(ActivityFeedItem & { createdAt: Date; locationName?: string })[]> => {
+    try {
+        const { data, error } = await supabase
+            .from('reviews')
+            .select('id, user_name, user_avatar, comment, vibe, crowd, created_at, location_id, locations(name)')
+            .order('created_at', { ascending: false })
+            .limit(limit);
+
+        if (error || !data) return [];
+
+        return data.map((row: any) => {
+            const locName = row.locations?.name || 'um rolê';
+            const userName = row.user_name || 'Alguém';
+            const text = row.comment
+                ? `${userName} em ${locName}: "${row.comment}"`
+                : `${userName} fez check-in em ${locName}`;
+
+            return {
+                id: row.id,
+                text,
+                avatar: row.user_avatar || '😎',
+                type: row.comment ? 'review' : 'checkin',
+                createdAt: new Date(row.created_at),
+                locationName: locName,
+            };
+        });
+    } catch (e: any) {
+        console.error('[Supabase] getRecentActivity failed:', e?.message || e);
+        return [];
+    }
+};
 
 export const getEventsForLocation = async (location: Location): Promise<LocationEvent[]> => {
     if (!location?.id || location.id.startsWith('temp_')) return [];

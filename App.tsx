@@ -4,6 +4,7 @@ import { User } from './types';
 import { getCurrentSession, supabase } from './services/authService';
 import { getUserProfile, syncUserProfile } from './services/mockService';
 import { OfflineBanner } from './components/OfflineBanner';
+import { AppDialogHost } from './components/AppDialogHost';
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -92,6 +93,7 @@ function App() {
   return (
     <>
       <OfflineBanner />
+      <AppDialogHost />
       <MobileLayout preloadedUser={user} />
     </>
   );

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { LocationType, User } from '../types';
 import { createLocation, triggerHaptic, uploadFile } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 import { LOCATION_ICONS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
@@ -64,7 +65,7 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
       }
 
       if (permissions.camera !== 'granted') {
-        alert('A permissão da câmera é necessária para tirar fotos.');
+        void showAlert('A permissão da câmera é necessária para tirar fotos.', { title: 'Permissão necessária' });
         return;
       }
 
@@ -79,7 +80,7 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
       }
     } catch (e) {
       console.warn("Camera failed:", e);
-      alert("Não foi possível acessar a câmera.");
+      void showAlert("Não foi possível acessar a câmera.", { title: 'Erro na câmera', variant: 'danger' });
     }
   };
 
@@ -136,7 +137,7 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
       setDescription('');
     } catch (error) {
       console.error(error);
-      alert("Erro ao criar local.");
+      void showAlert("Erro ao criar local.", { title: 'Erro', variant: 'danger' });
     } finally {
       setIsSubmitting(false);
     }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { triggerHaptic, uploadFile, createStory, getUserProfile } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 
 interface StoryCameraProps {
     isOpen: boolean;
@@ -70,7 +71,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
             // Get current user
             const currentUser = getUserProfile();
             if (!currentUser) {
-                alert('Você precisa estar logado para postar stories.');
+                void showAlert('Você precisa estar logado para postar stories.', { title: 'Login necessário' });
                 setIsUploading(false);
                 return;
             }
@@ -98,11 +99,11 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                 onStoryPosted();
                 handleClose();
             } else {
-                alert('Erro ao postar story. Tente novamente.');
+                void showAlert('Erro ao postar story. Tente novamente.', { title: 'Erro', variant: 'danger' });
             }
         } catch (e) {
             console.error('Failed to post story:', e);
-            alert('Erro ao postar story. Tente novamente.');
+            void showAlert('Erro ao postar story. Tente novamente.', { title: 'Erro', variant: 'danger' });
         } finally {
             setIsUploading(false);
         }

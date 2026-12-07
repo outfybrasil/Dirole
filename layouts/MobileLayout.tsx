@@ -33,7 +33,7 @@ import { SearchBar } from '../components/SearchBar';
 import { RateAppModal } from '../components/RateAppModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites } from '../services/mockService';
+import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
 import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
 import { getCurrentSession, signOut, supabase } from '../services/authService';
 
@@ -58,6 +58,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     // --- APP STATE ---
     const [activeTab, setActiveTab] = useState<'map' | 'list' | 'rank'>('map');
     const [locations, setLocations] = useState<Location[]>([]);
+    const [storyCounts, setStoryCounts] = useState<Record<string, number>>({});
     const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null);
     const [userAccuracy, setUserAccuracy] = useState<number>(0);
     const [mapTarget, setMapTarget] = useState<{ lat: number, lng: number } | null>(null);
@@ -232,6 +233,12 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             const queryBounds = bounds || currentMapBounds.current;
             const data = await getNearbyRoles(lat, lng, queryBounds);
             setLocations(data);
+            const persistedIds = data.filter((l) => !l.id.startsWith('temp_')).map((l) => l.id);
+            if (persistedIds.length > 0) {
+                getStoryCountsByLocations(persistedIds).then(setStoryCounts).catch(() => {});
+            } else {
+                setStoryCounts({});
+            }
         } catch (err) {
             console.error(err);
         } finally {
@@ -742,6 +749,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                     searchRadius={filters.maxDistance}
                                     searchOrigin={searchOrigin}
                                     theme={mapTheme}
+                                    storyCounts={storyCounts}
                                 />
                             </Suspense>
                         </div>

@@ -1,26 +1,84 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { getRecentActivity } from '../services/mockService';
+import UserAvatar from './UserAvatar';
+
+interface LiveActivityItem {
+    id: string;
+    text: string;
+    avatar: string;
+    type: 'review' | 'checkin' | 'join';
+    createdAt: Date;
+    locationName?: string;
+}
+
+const formatTimeAgo = (date: Date) => {
+    const diffMin = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+    if (diffMin < 1) return 'agora';
+    if (diffMin < 60) return `há ${diffMin}min`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `há ${diffHours}h`;
+    return `há ${Math.floor(diffHours / 24)}d`;
+};
 
 export const ActivityFeed: React.FC = () => {
-    return (
-        <div className="flex flex-col items-center justify-center py-24 px-8 text-center animate-fade-in">
-            <div className="relative mb-10">
-                <div className="w-24 h-24 bg-gradient-to-br from-dirole-primary/20 to-dirole-secondary/20 rounded-[2rem] flex items-center justify-center text-4xl shadow-[0_0_50px_rgba(139,92,246,0.1)] rotate-12">
+    const [items, setItems] = useState<LiveActivityItem[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        let active = true;
+        getRecentActivity(20)
+            .then((data) => {
+                if (active) setItems(data);
+            })
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+        return () => { active = false; };
+    }, []);
+
+    if (isLoading) {
+        return (
+            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+                <i className="fas fa-circle-notch fa-spin text-2xl text-dirole-primary mb-3"></i>
+                <p className="text-xs font-bold uppercase tracking-widest">Carregando pulso da cidade...</p>
+            </div>
+        );
+    }
+
+    if (items.length === 0) {
+        return (
+            <div className="flex flex-col items-center justify-center py-20 px-8 text-center animate-fade-in">
+                <div className="w-20 h-20 bg-gradient-to-br from-dirole-primary/20 to-dirole-secondary/20 rounded-[2rem] flex items-center justify-center text-3xl mb-6">
                     ⚡
                 </div>
-                <div className="absolute -bottom-2 -left-2 w-10 h-10 bg-[#0f0518] border border-white/10 rounded-full flex items-center justify-center text-lg animate-pulse">
-                    📡
+                <h3 className="text-xl font-black text-white mb-2 tracking-tight uppercase italic">Pulso da Cidade</h3>
+                <p className="text-slate-400 text-xs max-w-[260px] leading-relaxed">
+                    Nenhum check-in recente ainda. Seja o primeiro a avaliar um rolê no mapa!
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-3 px-4 py-4 pb-28 animate-fade-in">
+            {items.map((item) => (
+                <div
+                    key={item.id}
+                    className="bg-white/[0.04] border border-white/10 rounded-2xl p-4 flex items-start gap-3"
+                >
+                    <UserAvatar avatar={item.avatar} size="sm" className="shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                        <p className="text-sm text-white leading-snug break-words">{item.text}</p>
+                        <div className="flex items-center gap-2 mt-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-dirole-primary">
+                                {item.type === 'review' ? 'Avaliação' : 'Check-in'}
+                            </span>
+                            <span className="text-[10px] text-slate-500">•</span>
+                            <span className="text-[10px] text-slate-400">{formatTimeAgo(item.createdAt)}</span>
+                        </div>
+                    </div>
                 </div>
-            </div>
-
-            <h3 className="text-2xl font-black text-white mb-3 tracking-tight uppercase italic">Pulso da Cidade</h3>
-            <p className="text-slate-500 text-center max-w-[260px] mb-8 font-bold text-[10px] uppercase tracking-[0.2em] leading-relaxed">
-                Em breve você poderá acompanhar cada check-in, review e foto da galera em tempo real.
-            </p>
-
-            <div className="px-6 py-3 rounded-2xl bg-white/5 border border-white/10 flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-dirole-primary animate-ping"></div>
-                <span className="text-[10px] font-black text-dirole-primary uppercase tracking-widest">Sincronizando Motores</span>
-            </div>
+            ))}
         </div>
     );
 };

@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { Location, Review, User } from '../types';
 import { submitReview, triggerHaptic, calculateDistance } from '../services/mockService';
+import { showAlert, showConfirm } from '../services/dialogService';
 import { MOCK_USER_ID } from '../constants';
 
 interface ReviewModalProps {
@@ -72,7 +73,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
 
     // BLOCK GUEST ACTION
     if (isGuest) {
-      if (confirm("Este recurso é exclusivo para membros. Deseja criar uma conta gratuita agora?")) {
+      if (await showConfirm("Este recurso é exclusivo para membros. Deseja criar uma conta gratuita agora?", { title: 'Conta necessária', confirmLabel: 'Criar conta' })) {
         onClose();
         if (onLogout) onLogout();
       }
@@ -83,13 +84,13 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
 
     // GEOFENCING CHECK (Extra safety)
     if (isTooFar) {
-      alert(`Você está muito longe para fazer check-in! 📍\nDistância atual: ${Math.round(distance || 0)}m`);
+      void showAlert(`Você está muito longe para fazer check-in! 📍\nDistância atual: ${Math.round(distance || 0)}m`, { title: 'Fora de alcance' });
       setIsSubmitting(false);
       return;
     }
 
     if (!userLocation) {
-      alert("Não conseguimos validar sua localização. Ative o GPS e tente novamente!");
+      void showAlert("Não conseguimos validar sua localização. Ative o GPS e tente novamente!", { title: 'GPS necessário' });
       setIsSubmitting(false);
       return;
     }
@@ -126,7 +127,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       setIsOpenStatus(true);
     } catch (error) {
       console.error(error);
-      alert("Erro ao enviar avaliação.");
+      void showAlert("Erro ao enviar avaliação.", { title: 'Erro', variant: 'danger' });
     } finally {
       setIsSubmitting(false);
     }

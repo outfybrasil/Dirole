@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Location, Review, LocationEvent, GalleryItem, Story } from '../types';
 import { Thermometer } from './Thermometer';
 import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails } from '../services/mockService';
+import { showAlert, showConfirm } from '../services/dialogService';
 import { StoryViewer } from './StoryViewer';
 import UserAvatar from './UserAvatar';
 
@@ -140,18 +141,18 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const handleVerify = async () => {
         const user = getUserProfile();
         if (!user || user.id.startsWith('guest_')) {
-            alert("Faça login para validar locais!");
+            void showAlert("Faça login para validar locais!");
             return;
         }
 
         // GEOFENCING CHECK
         if (isTooFar) {
-            alert(`Você precisa estar no local para validar! 📍\nDistância atual: ${Math.round(distance || 0)}m`);
+            void showAlert(`Você precisa estar no local para validar! 📍\nDistância atual: ${Math.round(distance || 0)}m`, { title: 'Fora de alcance' });
             return;
         }
 
         if (!userLocation) {
-            alert("Ative seu GPS para validar este local!");
+            void showAlert("Ative seu GPS para validar este local!", { title: 'GPS necessário' });
             return;
         }
 
@@ -163,7 +164,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const handleQuickVote = async (crowdLevel: number, vibeLevel: number) => {
         const user = getUserProfile();
         if (!user || user.id.startsWith('guest_')) {
-            if (confirm("Crie uma conta para votar!")) {
+            if (await showConfirm("Crie uma conta para votar!", { title: 'Login necessário', confirmLabel: 'Fazer login' })) {
                 onClose();
                 // Logic to redirect to login handled by parent usually, but here we just close
             }
@@ -172,12 +173,12 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 
         // GEOFENCING CHECK
         if (isTooFar) {
-            alert(`Você precisa estar no local para o check-in rápido! 📍\nDistância atual: ${Math.round(distance || 0)}m`);
+            void showAlert(`Você precisa estar no local para o check-in rápido! 📍\nDistância atual: ${Math.round(distance || 0)}m`, { title: 'Fora de alcance' });
             return;
         }
 
         if (!userLocation) {
-            alert("Ative seu GPS para fazer o check-in rápido!");
+            void showAlert("Ative seu GPS para fazer o check-in rápido!", { title: 'GPS necessário' });
             return;
         }
 
@@ -212,7 +213,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     };
 
     const handleBlock = async (userId: string) => {
-        if (confirm("Deseja bloquear este usuário? Você não verá mais conteúdo dele.")) {
+        if (await showConfirm("Deseja bloquear este usuário? Você não verá mais conteúdo dele.", { title: 'Bloquear usuário', confirmLabel: 'Bloquear', variant: 'danger' })) {
             const stored = localStorage.getItem('dirole_user_profile');
             if (stored) {
                 try {
@@ -251,7 +252,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 if (onShowToast) {
                     onShowToast("Link Copiado! 🔗", "Compartilhe com seus amigos.", 'success');
                 } else {
-                    alert("Link copiado para a área de transferência!");
+                    void showAlert("Link copiado para a área de transferência!", { title: 'Link copiado', variant: 'success' });
                 }
             } catch (err) {
                 console.error('Failed to copy', err);

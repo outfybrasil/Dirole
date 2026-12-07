@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, FriendUser, Location, FriendshipStatus } from '../types';
 import { getFriends, sendInvites, triggerHaptic } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 
 interface InviteFriendsModalProps {
     isOpen: boolean;
@@ -50,7 +51,7 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({ isOpen, 
             setSelectedIds([]);
             setMessage('');
         } else {
-            alert("Erro ao enviar convites.");
+            void showAlert("Erro ao enviar convites.", { title: 'Erro', variant: 'danger' });
         }
         setIsSending(false);
     };

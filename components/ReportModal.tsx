@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Report, User } from '../types';
 import { submitReport, triggerHaptic } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 
 interface ReportModalProps {
   isOpen: boolean;
@@ -67,10 +68,10 @@ Enviado por: ${currentUser?.name || 'Anônimo'} (${currentUser?.id || 'N/A'})`;
 
       triggerHaptic([50, 50]);
       onClose();
-      alert("Denúncia registrada! Seu aplicativo de e-mail foi aberto para confirmar o envio.");
+      void showAlert("Denúncia registrada! Seu aplicativo de e-mail foi aberto para confirmar o envio.", { title: 'Denúncia registrada', variant: 'success' });
     } catch (e) {
       console.error('[Report] Failed to submit:', e);
-      alert("Erro ao registrar denúncia. Tente novamente.");
+      void showAlert("Erro ao registrar denúncia. Tente novamente.", { title: 'Erro', variant: 'danger' });
     } finally {
       setIsSubmitting(false);
     }

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { showAlert } from '../../services/dialogService';
 
 // Reusing avatars from LoginScreen
 const AVATARS = ['😎', '👽', '👾', '🦊', '🐯', '🦁', '🐷', '🦄', '🐝', '🤠', '🥳', '💃', '🕺', '🍻', '🌮', '🔥'];
@@ -30,11 +31,11 @@ export const StepIdentity: React.FC<StepIdentityProps> = ({
 
             // Validate file size (max 5MB)
             if (file.size > 5 * 1024 * 1024) {
-                alert('Arquivo muito grande! Máximo 5MB.');
+                void showAlert('Arquivo muito grande! Máximo 5MB.', { title: 'Imagem muito grande' });
                 return;
             }
 
-
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
             const url = URL.createObjectURL(file);
             setPreviewUrl(url);
             setAvatarFile(file);

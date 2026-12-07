@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Location, User } from '../types';
 import { requestBusinessClaim } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 
 interface ClaimBusinessModalProps {
   location: Location;
@@ -41,7 +42,7 @@ export const ClaimBusinessModal: React.FC<ClaimBusinessModalProps> = ({
       onSuccess();
       onClose();
     } catch (err) {
-      alert("Erro ao processar solicitação");
+      void showAlert("Erro ao processar solicitação.", { title: 'Erro', variant: 'danger' });
     } finally {
       setIsSubmitting(false);
     }

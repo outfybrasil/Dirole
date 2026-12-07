@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { signOut, deleteCurrentAccount } from '../services/authService';
 import { triggerHaptic, uploadAvatar, updateUserProfile } from '../services/mockService';
+import { showAlert } from '../services/dialogService';
 import { LEVEL_THRESHOLDS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import UserAvatar from './UserAvatar';
@@ -77,7 +78,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
             if (permissions.camera !== 'granted') {
                 if (onShowToast) onShowToast('Permissão da câmera necessária', 'error');
-                else alert('A permissão da câmera é necessária para tirar fotos.');
+                else void showAlert('A permissão da câmera é necessária para tirar fotos.', { title: 'Permissão necessária' });
                 return;
             }
 
@@ -203,7 +204,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             if (onShowToast) {
                 onShowToast("Não foi possível excluir a conta agora. Tente novamente mais tarde.", 'error');
             } else {
-                alert("Não foi possível excluir a conta agora. Tente novamente mais tarde.");
+                void showAlert("Não foi possível excluir a conta agora. Tente novamente mais tarde.", { title: 'Erro', variant: 'danger' });
             }
         }
     };

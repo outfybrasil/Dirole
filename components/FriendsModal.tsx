@@ -1,7 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import { User, FriendUser, FriendshipStatus } from '../types';
 import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, blockUser, submitReport } from '../services/mockService';
+import { showAlert, showConfirm } from '../services/dialogService';
 import UserAvatar from './UserAvatar';
 
 // Type declaration for Capacitor
@@ -37,7 +39,21 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
 
     // QR Code State
     const [showQrCode, setShowQrCode] = useState(false);
+    const [qrDataUrl, setQrDataUrl] = useState<string>('');
     const [isScanning, setIsScanning] = useState(false);
+
+    useEffect(() => {
+        if (!currentUser?.id || !showQrCode) return;
+        let cancelled = false;
+        QRCode.toDataURL(`dirole:${currentUser.id}`, {
+            width: 300,
+            margin: 1,
+            color: { dark: '#000000', light: '#ffffff' }
+        }).then((url) => {
+            if (!cancelled) setQrDataUrl(url);
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [currentUser?.id, showQrCode]);
     const [scanResult, setScanResult] = useState<FriendUser | null>(null);
     const [scanError, setScanError] = useState<string | null>(null);
 
@@ -119,7 +135,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
     const handleBlock = async (targetId: string) => {
         if (!currentUser || isGuest) return;
         // eslint-disable-next-line
-        if (confirm("Deseja bloquear este usuário?")) {
+        if (await showConfirm("Deseja bloquear este usuário?", { title: 'Bloquear usuário', confirmLabel: 'Bloquear', variant: 'danger' })) {
             await blockUser(currentUser.id, targetId);
             fetchData();
             setSearchResults(prev => prev.filter(u => u.id !== targetId));
@@ -140,7 +156,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
         if (onOpenScanner) {
             onOpenScanner();
         } else {
-            alert("Scanner não configurado corretamente.");
+            void showAlert("Scanner não configurado corretamente.");
         }
     };
 
@@ -262,7 +278,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                             onClick={async (e) => {
                                 e.stopPropagation();
                                 if (!currentUser) return;
-                                if (confirm(`Deseja denunciar ${user.name}? Nossa equipe analisará o perfil.`)) {
+                                if (await showConfirm(`Deseja denunciar ${user.name}? Nossa equipe analisará o perfil.`, { title: 'Denunciar usuário', confirmLabel: 'Denunciar', variant: 'danger' })) {
                                     const ok = await submitReport({
                                         targetId: user.id,
                                         targetType: 'user',
@@ -376,9 +392,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                                         </p>
                                     </div>
 
-                                    {/* QR Code - White Background for readability */}
+                                    {/* QR Code - Generated 100% locally (private + offline-ready) */}
                                     <div className="bg-white p-3 rounded-2xl mb-6 shadow-[0_0_30px_rgba(255,255,255,0.1)] shrink-0">
-                                        <img src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=dirole:${currentUser?.id}&color=000000`} alt="QR Code" className="w-40 h-40 mix-blend-multiply" />
+                                        {qrDataUrl ? (
+                                            <img src={qrDataUrl} alt="QR Code" className="w-40 h-40" />
+                                        ) : (
+                                            <div className="w-40 h-40 flex items-center justify-center text-slate-400">
+                                                <i className="fas fa-circle-notch fa-spin text-2xl"></i>
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Actions */}
