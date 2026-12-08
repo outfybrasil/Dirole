@@ -1035,12 +1035,14 @@ export const getLocationsByUser = async (userId: string): Promise<Location[]> =>
     }
 };
 
-export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBounds): Promise<Location[]> => {
+export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBounds, radiusKm: number = 10): Promise<Location[]> => {
     try {
-        const minLat = bounds ? bounds.south : lat - 0.12;
-        const maxLat = bounds ? bounds.north : lat + 0.12;
-        const minLng = bounds ? bounds.west : lng - 0.12;
-        const maxLng = bounds ? bounds.east : lng + 0.12;
+        const latDelta = Math.max(0.12, (radiusKm + 1) / 111);
+        const lngDelta = Math.max(0.12, (radiusKm + 1) / (111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180))));
+        const minLat = bounds ? Math.min(bounds.south, lat - latDelta) : lat - latDelta;
+        const maxLat = bounds ? Math.max(bounds.north, lat + latDelta) : lat + latDelta;
+        const minLng = bounds ? Math.min(bounds.west, lng - lngDelta) : lng - lngDelta;
+        const maxLng = bounds ? Math.max(bounds.east, lng + lngDelta) : lng + lngDelta;
 
         const { data, error } = await supabase
             .from('locations')

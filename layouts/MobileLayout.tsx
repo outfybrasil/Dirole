@@ -223,6 +223,10 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     const isRefreshingRef = useRef(isRefreshing);
     useEffect(() => { isRefreshingRef.current = isRefreshing; }, [isRefreshing]);
 
+    const maxDistanceRef = useRef(filters.maxDistance);
+    const fetchedRadiusRef = useRef(0);
+    useEffect(() => { maxDistanceRef.current = filters.maxDistance; }, [filters.maxDistance]);
+
     const fetchSeqRef = useRef(0);
 
     const fetchData = useCallback(async (lat: number, lng: number, bounds?: MapBounds) => {
@@ -232,8 +236,10 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
         try {
             const queryBounds = bounds || currentMapBounds.current || undefined;
-            const data = await getNearbyRoles(lat, lng, queryBounds);
+            const radiusKm = maxDistanceRef.current || 10;
+            const data = await getNearbyRoles(lat, lng, queryBounds, radiusKm);
             if (seq !== fetchSeqRef.current) return;
+            fetchedRadiusRef.current = radiusKm;
             setLocations(data);
             setSelectedLocation((prev) => {
                 if (!prev) return prev;
@@ -259,6 +265,14 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             }
         }
     }, []);
+
+    useEffect(() => {
+        if (!hasInitialLoad) return;
+        if (filters.maxDistance > fetchedRadiusRef.current) {
+            const origin = searchOrigin || currentMapCenter || userLocation || INITIAL_CENTER;
+            fetchData(origin.lat, origin.lng);
+        }
+    }, [filters.maxDistance, hasInitialLoad, searchOrigin, currentMapCenter, userLocation, fetchData]);
 
     const fetchNotificationCount = useCallback(async (userId: string) => {
         try {
