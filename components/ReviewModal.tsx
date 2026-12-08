@@ -141,17 +141,17 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
         <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
         {/* HEADER */}
-        <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start">
-          <div>
-            <h2 className="text-2xl font-black text-white leading-tight tracking-tight">{location.name.toUpperCase()}</h2>
+        <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-2xl font-black text-white leading-tight tracking-tight truncate">{location.name.toUpperCase()}</h2>
             <div className="flex items-center gap-2 mt-1">
-              <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse"></div>
-              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+              <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse shrink-0"></div>
+              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate">
                 {isGuest ? 'ACESSO LIMITADO' : 'CHECK-IN RÁPIDO (+10 XP)'}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
+          <button type="button" onClick={onClose} className="w-10 h-10 shrink-0 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
             <i className="fas fa-times"></i>
           </button>
         </div>

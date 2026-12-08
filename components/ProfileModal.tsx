@@ -250,10 +250,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
-                <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-center">
-                    <div className="flex items-center gap-5">
-                        <div className="relative">
-                            <div className="w-20 h-20 rounded-full p-1 bg-gradient-to-tr from-dirole-primary to-dirole-secondary shadow-[0_0_20px_rgba(139,92,246,0.4)] flex items-center justify-center">
+                <div className="p-6 sm:p-8 pt-10 pb-4 relative z-10 flex justify-between items-center gap-3">
+                    <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <div className="relative shrink-0">
+                            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full p-1 bg-gradient-to-tr from-dirole-primary to-dirole-secondary shadow-[0_0_20px_rgba(139,92,246,0.4)] flex items-center justify-center">
                                 <UserAvatar
                                     avatar={avatar}
                                     className="border-2 border-slate-900 !w-full !h-full shadow-none"
@@ -265,9 +265,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 </div>
                             )}
                         </div>
-                        <div>
-                            <h2 className="text-2xl font-black text-white leading-tight tracking-tighter italic uppercase pr-4 truncate">{nickname || name || 'Paparazzo'}</h2>
-                            <p className="text-dirole-secondary font-black text-[10px] tracking-[0.2em] uppercase mt-1">
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-xl sm:text-2xl font-black text-white leading-tight tracking-tighter italic uppercase truncate">{nickname || name || 'Paparazzo'}</h2>
+                            <p className="text-dirole-secondary font-black text-[10px] tracking-[0.2em] uppercase mt-1 truncate">
                                 {isGuest ? 'CONVIDADO' : currentLevel.label.toUpperCase()}
                             </p>
                         </div>
@@ -277,7 +277,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         type="button"
                         aria-label="Fechar perfil"
                         onClick={() => { triggerHaptic(); onClose(); }}
-                        className="w-10 h-10 flex items-center justify-center rounded-full bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition-all active:scale-90"
+                        className="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition-all active:scale-90"
                     >
                         <i className="fas fa-times"></i>
                     </button>

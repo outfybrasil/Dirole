@@ -82,17 +82,17 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({ isOpen, 
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
                 {/* HEADER */}
-                <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start bg-white/[0.02]">
-                    <div className="animate-fade-in" style={{ animationDelay: '100ms' }}>
+                <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start gap-3 bg-white/[0.02]">
+                    <div className="animate-fade-in min-w-0 flex-1" style={{ animationDelay: '100ms' }}>
                         <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Bora pro Rolê?</h2>
-                        <div className="flex items-center gap-2 mt-1">
-                            <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse"></div>
-                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                        <div className="flex items-center gap-2 mt-1 min-w-0">
+                            <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse shrink-0"></div>
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate">
                                 CHAMAR GALERA PARA <span className="text-dirole-primary">{location.name.toUpperCase()}</span>
                             </p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
+                    <button type="button" onClick={onClose} className="w-10 h-10 shrink-0 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
                         <i className="fas fa-times"></i>
                     </button>
                 </div>

@@ -338,8 +338,8 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
             Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true });
             localStorage.setItem('dirole_user_profile', JSON.stringify({
                 id: '00000000-0000-4000-8000-000000000002',
-                name: 'Ana Silva',
-                nickname: 'AnaQA',
+                name: 'Luís Gustavo Arruda Lançoni',
+                nickname: 'Luís Gustavo Arruda Lançoni',
                 email: 'ana@dirole.app.br',
                 avatar: '😎',
                 points: 250,
@@ -365,10 +365,13 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         const savedConsent = await page.evaluate(() => localStorage.getItem('dirole_lgpd_consent'));
         expect(savedConsent).toBe('essential');
 
-        // 1. Open ProfileModal -> Tab STATUS
+        // 1. Open ProfileModal -> Tab STATUS + verify close button stays inside viewport even with long name
         await page.getByRole('button', { name: 'Abrir perfil' }).click();
         await expect(page.locator('text=Seu Progresso')).toBeVisible({ timeout: 5000 });
         await expect(page.locator('text=Troféus Desbloqueados')).toBeVisible();
+        const closeProfileBox = await page.getByRole('button', { name: 'Fechar perfil' }).boundingBox();
+        expect(closeProfileBox).not.toBeNull();
+        expect(closeProfileBox!.x + closeProfileBox!.width).toBeLessThanOrEqual(390);
 
         // 1a. Meus Amigos -> opens FriendsModal
         await page.getByRole('button', { name: /Meus Amigos/i }).click();
@@ -390,8 +393,8 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         // 2. Tab PERFIL (Edit) -> Avatar picker + web file input + form fields
         await page.getByRole('button', { name: 'Abrir perfil' }).click();
         await page.locator('button:has-text("Perfil")').click();
-        await expect(page.locator('input[placeholder="Seu Apelido"]')).toHaveValue('AnaQA');
-        await expect(page.locator('input[placeholder="Seu Nome"]')).toHaveValue('Ana Silva');
+        await expect(page.locator('input[placeholder="Seu Apelido"]')).toHaveValue('Luís Gustavo Arruda Lançoni');
+        await expect(page.locator('input[placeholder="Seu Nome"]')).toHaveValue('Luís Gustavo Arruda Lançoni');
         await page.getByRole('button', { name: '🦊' }).click();
         await expect(page.locator('input[type="file"][accept="image/*"]')).toHaveCount(1);
 

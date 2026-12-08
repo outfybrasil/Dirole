@@ -69,21 +69,21 @@ export const ClaimBusinessModal: React.FC<ClaimBusinessModalProps> = ({
         <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
         {/* HEADER */}
-        <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-yellow-500/10 flex items-center justify-center border border-yellow-500/20 text-yellow-500 text-xl shadow-[0_0_20px_rgba(234,179,8,0.1)]">
+        <div className="p-8 pt-10 pb-4 relative z-10 flex justify-between items-start gap-3">
+          <div className="flex items-center gap-4 min-w-0 flex-1">
+            <div className="w-12 h-12 shrink-0 rounded-2xl bg-yellow-500/10 flex items-center justify-center border border-yellow-500/20 text-yellow-500 text-xl shadow-[0_0_20px_rgba(234,179,8,0.1)]">
               <i className="fas fa-crown"></i>
             </div>
-            <div>
-              <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Sou o Dono</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic truncate">Sou o Dono</h2>
               <div className="flex items-center gap-2 mt-0.5">
-                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate">
                   VERIFICAÇÃO DE PROPRIEDADE
                 </p>
               </div>
             </div>
           </div>
-          <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
+          <button type="button" onClick={onClose} className="w-10 h-10 shrink-0 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
             <i className="fas fa-times"></i>
           </button>
         </div>
