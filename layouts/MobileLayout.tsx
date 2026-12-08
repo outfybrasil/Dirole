@@ -199,7 +199,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         minVibe: false,
         lowCost: false,
         types: [],
-        maxDistance: 1,
+        maxDistance: 10,
         onlyOpen: false
     });
 

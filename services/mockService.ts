@@ -1049,7 +1049,8 @@ export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBound
             .lte('latitude', maxLat)
             .gte('longitude', minLng)
             .lte('longitude', maxLng)
-            .limit(100);
+            .order('created_at', { ascending: false })
+            .limit(200);
 
         const dbLocations = !error && data ? data.map((doc) => mapLocationRow(doc, lat, lng)) : [];
 

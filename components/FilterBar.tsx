@@ -56,7 +56,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
       minCrowd: undefined,
       maxCrowd: undefined,
       types: [],
-      maxDistance: 1,
+      maxDistance: 10,
       onlyOpen: false
     });
   };
