@@ -81,7 +81,6 @@ jobs:
               'android.permission.ACCESS_COARSE_LOCATION',
               'android.permission.CAMERA',
               'android.permission.POST_NOTIFICATIONS',
-              'android.permission.READ_MEDIA_IMAGES',
           ]
           missing = [
               f'    <uses-permission android:name="{perm}" />'
@@ -152,6 +151,6 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.dirole.app
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
-          track: ${{ github.event.inputs.track || 'internal' }}
+          tracks: ${{ github.event.inputs.track || 'internal' }}
           status: completed
           whatsNewDirectory: distribution/whatsnew
