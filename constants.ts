@@ -7,8 +7,6 @@ export const INITIAL_CENTER = {
   lng: -49.2733
 };
 
-export const MOCK_USER_ID = 'user_123';
-
 export const LOCATION_ICONS: Record<LocationType, string> = {
   [LocationType.BAR]: 'fa-cocktail',
   [LocationType.BALADA]: 'fa-music',

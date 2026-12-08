@@ -215,7 +215,7 @@ export interface Story {
   userAvatar: string;
   locationId: string;
   locationName: string;
-  photoUrl: string; // Appwrite Storage URL
+  photoUrl: string; // Supabase Storage URL
   createdAt: Date;
   expiresAt: Date; // createdAt + 6h
   viewedBy: string[]; // Array of user IDs who viewed this story

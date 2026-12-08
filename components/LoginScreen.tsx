@@ -299,7 +299,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
                                     onBack={() => setIsRegistering(false)}
                                     onOpenPrivacy={() => setIsPrivacyOpen(true)}
                                     isLoading={isLoading}
-                                    errorMsg={errorMsg}
                                     onComplete={async (data) => {
                                         // Map wizard data to existing state vars for existing logic compatibility if needed, OR just call signUp here
                                         const { email: wEmail, pass: wPass, name: wName, age: wAge, gender: wGender, nickname: wNickname, avatar: wAvatar } = data;

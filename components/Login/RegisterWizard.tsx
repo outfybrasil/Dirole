@@ -8,10 +8,9 @@ interface RegisterWizardProps {
     onComplete: (data: any) => Promise<void>;
     onOpenPrivacy: () => void;
     isLoading: boolean;
-    errorMsg: string | null;
 }
 
-export const RegisterWizard: React.FC<RegisterWizardProps> = ({ onBack, onComplete, onOpenPrivacy, isLoading, errorMsg }) => {
+export const RegisterWizard: React.FC<RegisterWizardProps> = ({ onBack, onComplete, onOpenPrivacy, isLoading }) => {
     const [step, setStep] = useState(1);
 
     // Form Data

@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-        console.error("CRASH_REASON:", error.message, error.stack);
+        console.error("CRASH_REASON:", error.message, error.stack, errorInfo.componentStack);
     }
 
     public render() {

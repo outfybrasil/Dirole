@@ -140,14 +140,14 @@ const USER_PIN_ICON = L.divIcon({
 export const MapView = React.memo<MapViewProps>(({
   locations,
   userLocation,
-  userAccuracy,
+  userAccuracy: _userAccuracy,
   gpsStatus = 'ready',
   mapCenter,
   onOpenDetails,
   onRegionChange,
   searchRadius = 1,
   searchOrigin,
-  theme = 'dark',
+  theme: _theme = 'dark',
   storyCounts = EMPTY_OBJ
 }) => {
 

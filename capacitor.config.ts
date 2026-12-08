@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
     iosScheme: 'https',
     cleartext: isDev,
     allowNavigation: [
+      'dirole.app.br',
+      '*.dirole.app.br',
       '*.app.dirole.com',
       '*.dirole.app',
       '*.supabase.co',
