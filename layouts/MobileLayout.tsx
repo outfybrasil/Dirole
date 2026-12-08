@@ -708,27 +708,29 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                     )
                 )}
 
-                {(activeTab === 'map' || activeTab === 'list') && (
-                    <div className={`flex-1 flex flex-col md:flex-row h-full overflow-hidden relative ${activeTab === 'list' ? 'hidden md:flex' : 'flex'}`}>
+                {activeTab === 'map' && (
+                    <div className="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative">
 
 
                         {/* DESKTOP SIDEBAR */}
-                        <div className={`hidden md:flex flex-col border-r border-white/5 bg-[#0f0518]/90 backdrop-blur-xl transition-all duration-500 ease-in-out relative ${isSidebarCollapsed ? 'w-0 opacity-0 -translate-x-full' : 'w-[450px] opacity-100 translate-x-0'}`}>
-                            <div className="absolute top-1/2 -right-4 translate-y-[-50%] z-[300]">
+                        <div className={`hidden md:flex flex-col border-r border-white/5 bg-[#0f0518]/95 backdrop-blur-xl transition-all duration-300 ease-in-out relative z-[30] shrink-0 ${isSidebarCollapsed ? 'w-0 opacity-0 pointer-events-none border-r-0 overflow-hidden' : 'md:w-[340px] lg:w-[380px] xl:w-[400px] opacity-100 overflow-visible'}`}>
+                            {!isSidebarCollapsed && (
                                 <button
-                                    onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                                    className="w-8 h-12 bg-dirole-primary/90 text-white rounded-r-xl flex items-center justify-center shadow-2xl hover:bg-dirole-primary transition-colors active:scale-95"
+                                    type="button"
+                                    aria-label="Recolher barra lateral"
+                                    onClick={() => setIsSidebarCollapsed(true)}
+                                    className="absolute top-1/2 left-full -translate-y-1/2 z-[40] w-7 h-14 bg-[#1a0b2e]/95 hover:bg-dirole-primary text-white rounded-r-xl border border-l-0 border-white/15 flex items-center justify-center shadow-[4px_0_20px_rgba(0,0,0,0.5)] transition-colors active:scale-95"
                                 >
-                                    <i className={`fas fa-chevron-${isSidebarCollapsed ? 'right' : 'left'} text-[10px]`}></i>
+                                    <i className="fas fa-chevron-left text-xs"></i>
                                 </button>
-                            </div>
+                            )}
 
                             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                                <div className="p-6 shrink-0">
+                                <div className="p-4 pb-3 shrink-0">
                                     <SearchBar onSearch={handleTextSearch} />
                                 </div>
 
-                                <div className="flex-1 overflow-y-auto sidebar-scroll">
+                                <div className="flex-1 overflow-y-auto sidebar-scroll pb-24">
                                     <Suspense fallback={<div className="p-4 text-center"><i className="fas fa-spinner animate-spin"></i></div>}>
                                         <FilterBar
                                             filters={filters}
@@ -736,7 +738,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                             onSearch={handleTextSearch}
                                             onClose={() => setShowFilters(false)}
                                         />
-                                        <div className="h-px bg-white/5 mx-6 my-4"></div>
+                                        <div className="h-px bg-white/5 mx-5 my-3"></div>
                                         <ListView
                                             locations={filteredLocations}
                                             onCheckIn={handleCheckIn}
@@ -754,15 +756,17 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                         {/* EXPANDED MAP TOGGLE (Visible when sidebar collapsed) */}
                         {isSidebarCollapsed && (
                             <button
+                                type="button"
+                                aria-label="Expandir barra lateral"
                                 onClick={() => setIsSidebarCollapsed(false)}
-                                className="hidden md:flex absolute top-4 left-4 z-[400] w-12 h-12 bg-white/10 backdrop-blur-lg border border-white/10 rounded-2xl items-center justify-center text-white hover:bg-white/20 transition-all shadow-2xl group animate-fade-in"
+                                className="hidden md:flex absolute top-4 left-4 z-[40] w-11 h-11 bg-[#0f0518]/90 backdrop-blur-lg border border-white/15 rounded-2xl items-center justify-center text-white hover:bg-dirole-primary transition-all shadow-2xl group animate-fade-in"
                             >
-                                <i className="fas fa-bars text-sm group-hover:rotate-90 transition-transform"></i>
+                                <i className="fas fa-chevron-right text-sm"></i>
                             </button>
                         )}
 
-                        {/* MAIN CONTENT AREA (MAP BY DEFAULT OR LIST ON MOBILE) */}
-                        <div className={`flex-1 relative h-full min-h-0 ${activeTab === 'list' ? 'md:block hidden' : 'block'}`}>
+                        {/* MAIN CONTENT AREA (MAP) */}
+                        <div className="flex-1 relative h-full min-h-0 isolate z-0">
                             <Suspense fallback={<div className="flex items-center justify-center h-full"><i className="fas fa-circle-notch animate-spin text-dirole-primary text-2xl"></i></div>}>
                                 <MapView
                                     locations={filteredLocations}
@@ -782,10 +786,10 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                     </div>
                 )}
 
-                {/* MOBILE ONLY LIST TAB */}
+                {/* LIST TAB (Mobile & Desktop Full Grid) */}
                 {activeTab === 'list' && (
-                    <div className="flex-1 flex flex-col md:hidden">
-                        <div className="px-4 py-4">
+                    <div className="flex-1 flex flex-col">
+                        <div className="px-4 py-4 max-w-2xl mx-auto w-full">
                             <SearchBar onSearch={handleTextSearch} />
                         </div>
                         <div className="flex-1 overflow-y-auto pb-safe">

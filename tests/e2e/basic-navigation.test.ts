@@ -265,4 +265,63 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         expect(pageErrors).toEqual([]);
         expect(nativeDialogs).toEqual([]);
     });
+
+    test('5. Desktop layout (1440x900): sidebar toggle not overlapped by map, wrapped filters, LISTA tab works', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const pageErrors: string[] = [];
+        page.on('pageerror', (err) => pageErrors.push(err.message));
+
+        await page.addInitScript(() => {
+            localStorage.setItem('dirole_user_profile', JSON.stringify({
+                id: 'guest_desktop_qa',
+                name: 'Desktop QA',
+                nickname: 'DesktopQA',
+                avatar: '😎',
+                points: 100,
+                xp: 100,
+                level: 1,
+                badges: [],
+                favorites: [],
+            }));
+            localStorage.setItem('dirole_onboarding_seen', 'true');
+            localStorage.setItem('dirole_lgpd_consent', 'accepted');
+        });
+
+        await page.goto('/');
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
+
+        // 1. Sidebar collapse button must be visible and NOT overlapped by map
+        const collapseBtn = page.getByRole('button', { name: 'Recolher barra lateral' });
+        await expect(collapseBtn).toBeVisible();
+        const box = await collapseBtn.boundingBox();
+        expect(box).not.toBeNull();
+        const hitOk = await page.evaluate(({ x, y }) => {
+            const el = document.elementFromPoint(x, y);
+            return Boolean(el && el.closest('button[aria-label="Recolher barra lateral"]'));
+        }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 });
+        expect(hitOk).toBe(true);
+
+        // Collapse and re-expand sidebar
+        await collapseBtn.click();
+        const expandBtn = page.getByRole('button', { name: 'Expandir barra lateral' });
+        await expect(expandBtn).toBeVisible();
+        await expandBtn.click();
+        await expect(collapseBtn).toBeVisible();
+
+        // 2. Filter chips wrap cleanly inside sidebar (none clipped beyond sidebar right edge)
+        const openNowBtn = page.getByRole('button', { name: /Aberto Agora/i }).first();
+        await expect(openNowBtn).toBeVisible();
+        const gastroBtn = page.getByRole('button', { name: /Gastronomia/i }).first();
+        await expect(gastroBtn).toBeVisible();
+        const gastroBox = await gastroBtn.boundingBox();
+        expect(gastroBox!.x + gastroBox!.width).toBeLessThanOrEqual(410);
+
+        // 3. LISTA tab switches to full grid view on desktop
+        await page.locator('nav.bottom-nav').getByRole('button', { name: /LISTA/i }).click();
+        await expect(page.locator('.leaflet-container')).toBeHidden();
+        await page.locator('nav.bottom-nav').getByRole('button', { name: /MAPA/i }).click();
+        await expect(page.locator('.leaflet-container')).toBeVisible();
+
+        expect(pageErrors).toEqual([]);
+    });
 });

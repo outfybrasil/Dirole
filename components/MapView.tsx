@@ -178,7 +178,7 @@ export const MapView = React.memo<MapViewProps>(({
   const effectiveCenter = mapCenter || userLocation || INITIAL_CENTER;
 
   return (
-    <div className="w-full h-full relative z-0">
+    <div className="w-full h-full relative z-0 isolate">
       <MapContainer
         // @ts-ignore
         center={[effectiveCenter.lat, effectiveCenter.lng]}

@@ -143,24 +143,25 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
       })}
 
       {locations.length === 0 && (
-        <div className="col-span-full flex flex-col items-center justify-center py-20 px-8 glass-panel rounded-[3rem] mx-4 animate-staggered-slide-up text-center border-white/5 bg-white/[0.02]">
-          <div className="relative mb-8">
-            <div className="w-24 h-24 bg-gradient-to-br from-dirole-primary/20 to-dirole-secondary/20 rounded-3xl flex items-center justify-center text-5xl shadow-[0_0_50px_rgba(139,92,246,0.15)] animate-pulse-ring-slow">
+        <div className={`col-span-full flex flex-col items-center justify-center glass-panel rounded-[2.5rem] animate-staggered-slide-up text-center border-white/5 bg-white/[0.02] ${isSidebar ? 'py-10 px-5 mx-0' : 'py-20 px-8 mx-4'}`}>
+          <div className={`relative ${isSidebar ? 'mb-5' : 'mb-8'}`}>
+            <div className={`${isSidebar ? 'w-16 h-16 text-3xl rounded-2xl' : 'w-24 h-24 text-5xl rounded-3xl'} bg-gradient-to-br from-dirole-primary/20 to-dirole-secondary/20 flex items-center justify-center shadow-[0_0_50px_rgba(139,92,246,0.15)] animate-pulse-ring-slow`}>
               🔭
             </div>
-            <div className="absolute -bottom-2 -right-2 w-10 h-10 bg-[#0f0518] border border-white/10 rounded-xl flex items-center justify-center text-lg shadow-2xl">
+            <div className={`absolute -bottom-2 -right-2 ${isSidebar ? 'w-8 h-8 text-sm' : 'w-10 h-10 text-lg'} bg-[#0f0518] border border-white/10 rounded-xl flex items-center justify-center shadow-2xl`}>
               ✨
             </div>
           </div>
 
-          <h3 className="text-2xl font-black text-white mb-3 tracking-tighter">Silêncio no rádio...</h3>
-          <p className="text-slate-400 text-center max-w-xs mb-8 font-bold leading-relaxed uppercase text-[9px] tracking-[0.3em] opacity-70">
+          <h3 className={`${isSidebar ? 'text-xl' : 'text-2xl'} font-black text-white mb-2 tracking-tighter`}>Silêncio no rádio...</h3>
+          <p className={`text-slate-400 text-center max-w-xs ${isSidebar ? 'mb-5' : 'mb-8'} font-bold leading-relaxed uppercase text-[9px] tracking-[0.25em] opacity-70`}>
             Nenhum rolê encontrado com esses filtros. Experimente ajustar seu raio de busca.
           </p>
 
           <button
+            type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-add-location'))}
-            className="px-10 py-4 bg-white text-[#0f0518] font-black rounded-2xl shadow-2xl active:scale-95 transition-all text-[10px] tracking-widest uppercase hover:bg-dirole-primary hover:text-white"
+            className="px-8 py-3.5 bg-white text-[#0f0518] font-black rounded-2xl shadow-2xl active:scale-95 transition-all text-[10px] tracking-widest uppercase hover:bg-dirole-primary hover:text-white"
           >
             Sugerir Novo Local
           </button>
