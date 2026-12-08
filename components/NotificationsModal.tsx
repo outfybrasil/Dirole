@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, Invite, FriendUser } from '../types';
 import { getPendingInvites, getPendingFriendRequests, updateInviteStatus, respondToFriendRequest, triggerHaptic } from '../services/mockService';
 
@@ -14,35 +14,37 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     const [friendRequests, setFriendRequests] = useState<FriendUser[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<'invites' | 'friends'>('friends');
-
-    const fetchNotifications = useCallback(async () => {
-        setIsLoading(true);
-        try {
-            // 1. Fetch pending invites & friend requests in parallel
-            const [inviteData, validRequests] = await Promise.all([
-                getPendingInvites(currentUser.id),
-                getPendingFriendRequests(currentUser.id),
-            ]);
-            setInvites(inviteData);
-            setFriendRequests(validRequests);
-            onCountChange?.(inviteData.length + validRequests.length);
-            if (validRequests.length === 0 && inviteData.length > 0) {
-                setActiveTab('invites');
-            }
-        } catch (e) {
-            console.error("[Notifications] Error in fetchNotifications:", e);
-        } finally {
-            setIsLoading(false);
-        }
-    }, [currentUser.id, onCountChange]);
+    const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
 
     useEffect(() => {
-        if (isOpen) {
-            fetchNotifications();
-        }
-    }, [isOpen, fetchNotifications]);
+        if (!isOpen) return;
+        let active = true;
+        setIsLoading(true);
+        Promise.all([
+            getPendingInvites(currentUser.id),
+            getPendingFriendRequests(currentUser.id),
+        ])
+            .then(([inviteData, validRequests]) => {
+                if (!active) return;
+                setInvites(inviteData);
+                setFriendRequests(validRequests);
+                onCountChange?.(inviteData.length + validRequests.length);
+                if (validRequests.length === 0 && inviteData.length > 0) {
+                    setActiveTab('invites');
+                }
+            })
+            .catch((e) => {
+                console.error("[Notifications] Error in fetchNotifications:", e);
+            })
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+        return () => { active = false; };
+    }, [isOpen, currentUser.id, onCountChange]);
 
     const handleInviteAction = async (inviteId: string, status: 'accepted' | 'declined') => {
+        if (processingIds.has(inviteId)) return;
+        setProcessingIds(prev => new Set(prev).add(inviteId));
         triggerHaptic();
         try {
             const success = await updateInviteStatus(inviteId, status);
@@ -53,16 +55,32 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
             }
         } catch (e) {
             console.error(e);
+        } finally {
+            setProcessingIds(prev => {
+                const next = new Set(prev);
+                next.delete(inviteId);
+                return next;
+            });
         }
     };
 
     const handleFriendAction = async (friendshipId: string, accept: boolean) => {
+        if (processingIds.has(friendshipId)) return;
+        setProcessingIds(prev => new Set(prev).add(friendshipId));
         triggerHaptic();
-        const success = await respondToFriendRequest(friendshipId, accept);
-        if (success) {
-            const nextRequests = friendRequests.filter(f => f.friendshipId !== friendshipId);
-            setFriendRequests(nextRequests);
-            onCountChange?.(invites.length + nextRequests.length);
+        try {
+            const success = await respondToFriendRequest(friendshipId, accept);
+            if (success) {
+                const nextRequests = friendRequests.filter(f => f.friendshipId !== friendshipId);
+                setFriendRequests(nextRequests);
+                onCountChange?.(invites.length + nextRequests.length);
+            }
+        } finally {
+            setProcessingIds(prev => {
+                const next = new Set(prev);
+                next.delete(friendshipId);
+                return next;
+            });
         }
     };
 
@@ -136,13 +154,15 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                                     <div className="flex gap-2">
                                         <button
                                             onClick={() => handleInviteAction(invite.id, 'accepted')}
-                                            className="flex-1 bg-white text-black text-[10px] font-black py-3 rounded-xl uppercase tracking-widest active:scale-95 transition-all"
+                                            disabled={processingIds.has(invite.id)}
+                                            className="flex-1 bg-white text-black text-[10px] font-black py-3 rounded-xl uppercase tracking-widest active:scale-95 transition-all disabled:opacity-40"
                                         >
                                             Vou!
                                         </button>
                                         <button
                                             onClick={() => handleInviteAction(invite.id, 'declined')}
-                                            className="bg-white/5 text-slate-500 text-[10px] font-black px-4 py-3 rounded-xl uppercase tracking-widest active:scale-95 transition-all"
+                                            disabled={processingIds.has(invite.id)}
+                                            className="bg-white/5 text-slate-500 text-[10px] font-black px-4 py-3 rounded-xl uppercase tracking-widest active:scale-95 transition-all disabled:opacity-40"
                                         >
                                             Não dá
                                         </button>
@@ -173,13 +193,15 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                                     <div className="flex gap-2">
                                         <button
                                             onClick={() => handleFriendAction(user.friendshipId!, true)}
-                                            className="w-10 h-10 rounded-xl bg-dirole-primary text-white flex items-center justify-center shadow-lg shadow-purple-900/40 active:scale-90 transition-all font-black text-lg"
+                                            disabled={!user.friendshipId || processingIds.has(user.friendshipId)}
+                                            className="w-10 h-10 rounded-xl bg-dirole-primary text-white flex items-center justify-center shadow-lg shadow-purple-900/40 active:scale-90 transition-all font-black text-lg disabled:opacity-40"
                                         >
                                             ✓
                                         </button>
                                         <button
                                             onClick={() => handleFriendAction(user.friendshipId!, false)}
-                                            className="w-10 h-10 rounded-xl bg-red-500/20 text-red-500 flex items-center justify-center active:scale-90 transition-all font-black text-lg border border-red-500/20 shadow-lg shadow-red-900/20"
+                                            disabled={!user.friendshipId || processingIds.has(user.friendshipId)}
+                                            className="w-10 h-10 rounded-xl bg-red-500/20 text-red-500 flex items-center justify-center active:scale-90 transition-all font-black text-lg border border-red-500/20 shadow-lg shadow-red-900/20 disabled:opacity-40"
                                         >
                                             ×
                                         </button>
@@ -190,11 +212,6 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                     )}
                 </div>
             </div>
-            <style>{`
-                .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-                .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-                .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(139, 92, 246, 0.3); border-radius: 10px; }
-            `}</style>
         </div>
     );
 };

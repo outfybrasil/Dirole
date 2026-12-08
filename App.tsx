@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { MobileLayout } from './layouts/MobileLayout';
 import { User } from './types';
 import { getCurrentSession, supabase } from './services/authService';
@@ -29,11 +29,16 @@ function App() {
       }
     };
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
-      if (session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED')) {
-        await syncFromSession(session.user);
-        if (isMounted) setIsLoading(false);
+      if (session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+        const authUser = session.user;
+        // Defer DB queries outside onAuthStateChange callback to avoid Supabase auth lock deadlocks
+        setTimeout(async () => {
+          if (!isMounted) return;
+          await syncFromSession(authUser);
+          if (isMounted) setIsLoading(false);
+        }, 0);
       } else if (event === 'SIGNED_OUT') {
         setUser(null);
         localStorage.removeItem('dirole_user_profile');

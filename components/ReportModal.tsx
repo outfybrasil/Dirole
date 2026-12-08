@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Report, User } from '../types';
 import { submitReport, triggerHaptic } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
@@ -32,6 +32,13 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const [reason, setReason] = useState(REASONS[0]);
   const [details, setDetails] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setReason(REASONS[0]);
+      setDetails('');
+    }
+  }, [isOpen, targetId]);
 
   if (!isOpen) return null;
 

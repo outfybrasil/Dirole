@@ -378,7 +378,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, isModa
 
                     <div className="mt-8 text-center text-slate-400 text-sm">
                         {isRegistering ? 'Já tem conta?' : 'Não tem conta?'}{' '}
-                        <button onClick={() => { resetForm(); setIsRegistering(!isRegistering); }} className="text-dirole-primary font-bold hover:underline">
+                        <button onClick={() => { resetForm(); setIsGuestInputVisible(false); setIsRegistering(!isRegistering); }} className="text-dirole-primary font-bold hover:underline">
                             {isRegistering ? 'Fazer Login' : 'Cadastre-se'}
                         </button>
                     </div>

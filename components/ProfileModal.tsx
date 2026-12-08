@@ -43,6 +43,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     // Deletion State
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
+    const [isDeleting, setIsDeleting] = useState(false);
     const [activeTab, setActiveTab] = useState<'stats' | 'edit' | 'settings'>('stats');
 
     const isGuest = currentUser?.id.startsWith('guest_');
@@ -54,6 +55,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         : 100;
 
     useEffect(() => {
+        if (!isOpen) {
+            setShowDeleteConfirm(false);
+            setDeleteConfirmText('');
+            setIsDeleting(false);
+            return;
+        }
         if (currentUser) {
             setName(currentUser.name);
             setNickname(currentUser.nickname || '');
@@ -189,8 +196,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     };
 
     const handleDeleteAccount = async () => {
-        if (deleteConfirmText !== 'DELETAR') return;
-
+        if (deleteConfirmText !== 'DELETAR' || isDeleting) return;
+        setIsDeleting(true);
         try {
             if (currentUser && !currentUser.id.startsWith('guest_')) {
                 await deleteCurrentAccount();
@@ -206,6 +213,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             } else {
                 void showAlert("Não foi possível excluir a conta agora. Tente novamente mais tarde.", { title: 'Erro', variant: 'danger' });
             }
+        } finally {
+            setIsDeleting(false);
         }
     };
 
@@ -305,10 +314,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                     </button>
                                     <button
                                         onClick={handleDeleteAccount}
-                                        disabled={deleteConfirmText !== 'DELETAR'}
+                                        disabled={deleteConfirmText !== 'DELETAR' || isDeleting}
                                         className="flex-1 bg-red-600 hover:bg-red-500 text-white font-black text-[11px] uppercase tracking-widest py-4 rounded-2xl disabled:opacity-30 disabled:grayscale transition-all shadow-lg shadow-red-900/40"
                                     >
-                                        Excluir Conta
+                                        {isDeleting ? 'Excluindo...' : 'Excluir Conta'}
                                     </button>
                                 </div>
                             </div>
@@ -529,7 +538,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                                                 {isGuest ? (
                                                     <button
-                                                        onClick={() => { if (onLogout) onLogout(); }}
+                                                        onClick={() => { if (onLogout) onLogout(); onClose(); }}
                                                         className="w-full bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white font-black py-5 rounded-2xl shadow-lg active:scale-95 transition-all text-[10px] uppercase tracking-[0.2em]"
                                                     >
                                                         Fazer Login Oficial
@@ -562,22 +571,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </div>
                 </div>
             </div>
-
-            <style>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: rgba(255, 255, 255, 0.05);
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(139, 92, 246, 0.3);
-          border-radius: 10px;
-        }
-        .no-scrollbar::-webkit-scrollbar {
-          display: none;
-        }
-      `}</style>
         </div>
     );
 };

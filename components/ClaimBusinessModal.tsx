@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Location, User } from '../types';
 import { requestBusinessClaim } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
@@ -25,11 +25,23 @@ export const ClaimBusinessModal: React.FC<ClaimBusinessModalProps> = ({
   const [cnpj, setCnpj] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) {
+      setDescription('');
+      setWhatsapp('');
+      setInstagram('');
+      setCnpj('');
+    }
+  }, [isOpen, location.id]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) return;
+    if (!currentUser || currentUser.id.startsWith('guest_')) {
+      void showAlert('Faça login para reivindicar um estabelecimento.', { title: 'Login necessário' });
+      return;
+    }
 
     setIsSubmitting(true);
     try {

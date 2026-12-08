@@ -16,35 +16,13 @@ export const Leaderboard: React.FC = () => {
     return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
   }, []);
 
-  const fetchData = async (showLoading = true) => {
-    if (scope === 'activity') return;
-
-    if (showLoading) setIsLoading(true);
-
-    try {
-      console.log(`[Leaderboard] Fetching ${scope}...`);
-      const profile = getUserProfile();
-      const data = await getLeaderboard(scope as 'global' | 'friends', profile?.id);
-      console.log(`[Leaderboard] Received ${data.length} users.`);
-      setUsers(data);
-
-      // Write-back to cache
-      const userId = profile?.id || 'anon';
-      const CACHE_KEY = `dirole_leaderboard_${scope}_${userId}`;
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) { /* quota exceeded */ }
-    } catch (error) {
-      console.error("[Leaderboard] Error loading:", error);
-      setUsers([]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
     const profile = getUserProfile();
     if (profile) setLocalUserId(profile.id);
 
     if (scope === 'activity') return;
+
+    let active = true;
 
     // CACHE STRATEGY: Instant Load
     const userId = profile?.id || 'anon';
@@ -62,7 +40,23 @@ export const Leaderboard: React.FC = () => {
       }
     }
 
-    fetchData(!hasCache);
+    const loadLeaderboard = async () => {
+      if (!hasCache) setIsLoading(true);
+      try {
+        const data = await getLeaderboard(scope, profile?.id);
+        if (!active) return;
+        setUsers(data);
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) { /* quota exceeded */ }
+      } catch (error) {
+        console.error("[Leaderboard] Error loading:", error);
+        if (active && !hasCache) setUsers([]);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+
+    loadLeaderboard();
+    return () => { active = false; };
   }, [scope]);
 
   const handleToggle = (s: 'global' | 'friends' | 'activity') => {

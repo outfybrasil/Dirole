@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css'; // Tailwind Imports
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 
 // Logo após os imports
@@ -13,9 +14,8 @@ const suppressError = (error: any) => {
 
   if (msg.includes('message channel closed') ||
     msg.includes('asynchronous response') ||
-    msg.includes('resizeobserver') ||
-    msg.includes('script error')) {
-    return true; // We handled it
+    msg.includes('resizeobserver')) {
+    return true; // Known browser extension / layout noise
   }
   return false;
 };
@@ -49,9 +49,8 @@ if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(registrations => {
         for (let registration of registrations) {
           registration.unregister();
-          console.log('[SW] Unregistered old ServiceWorker (dev mode).');
         }
-      });
+      }).catch(() => {});
     } else {
       // Production: Register Service Worker
       navigator.serviceWorker.register('/sw.js')
@@ -65,8 +64,6 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error("Could not find root element to mount to");
 }
-
-import { ErrorBoundary } from './components/ErrorBoundary';
 
 const root = ReactDOM.createRoot(rootElement);
 root.render(

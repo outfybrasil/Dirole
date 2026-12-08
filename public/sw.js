@@ -61,9 +61,9 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(event.request)
                 .then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok) {
+                    if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
                         const clone = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
                     }
                     return networkResponse;
                 })
@@ -77,9 +77,9 @@ self.addEventListener('fetch', (event) => {
         caches.match(event.request).then((cachedResponse) => {
             const networkFetch = fetch(event.request)
                 .then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok) {
+                    if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
                         const clone = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
                     }
                     return networkResponse;
                 })
@@ -119,20 +119,29 @@ self.addEventListener('push', (event) => {
 // Handle Notification Clicks
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+    const rawUrl = (event.notification.data && event.notification.data.url) || '/';
+    let safePath = '/';
+    try {
+        const parsed = new URL(rawUrl, self.location.origin);
+        if (parsed.origin === self.location.origin) {
+            safePath = parsed.pathname + parsed.search + parsed.hash;
+        }
+    } catch {
+        safePath = '/';
+    }
 
     event.waitUntil(
         self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
             for (const client of clientList) {
                 if (client.url && 'focus' in client) {
-                    if ('navigate' in client && targetUrl && targetUrl !== '/') {
-                        client.navigate(targetUrl).catch(() => {});
+                    if ('navigate' in client && safePath !== '/') {
+                        client.navigate(safePath).catch(() => {});
                     }
                     return client.focus();
                 }
             }
             if (self.clients.openWindow) {
-                return self.clients.openWindow(targetUrl);
+                return self.clients.openWindow(safePath);
             }
             return undefined;
         })

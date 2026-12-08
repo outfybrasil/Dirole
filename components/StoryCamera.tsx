@@ -70,7 +70,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
         try {
             // Get current user
             const currentUser = getUserProfile();
-            if (!currentUser) {
+            if (!currentUser || currentUser.id.startsWith('guest_')) {
                 void showAlert('Você precisa estar logado para postar stories.', { title: 'Login necessário' });
                 setIsUploading(false);
                 return;
@@ -117,7 +117,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
     return (
         <div className="fixed inset-0 z-[9999] bg-black flex flex-col">
             {/* Header */}
-            <div className="absolute top-0 left-0 right-0 z-50 p-4 bg-gradient-to-b from-black/80 to-transparent">
+            <div className="absolute top-0 left-0 right-0 z-50 px-4 pb-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] bg-gradient-to-b from-black/80 to-transparent">
                 <div className="flex items-center justify-between">
                     <button
                         onClick={handleClose}
@@ -150,7 +150,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
             </div>
 
             {/* Bottom Actions */}
-            <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/80 to-transparent">
+            <div className="absolute bottom-0 left-0 right-0 px-6 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] bg-gradient-to-t from-black/80 to-transparent">
                 {previewUrl ? (
                     <div className="flex gap-3">
                         <button

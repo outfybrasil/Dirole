@@ -1,6 +1,6 @@
 
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Filters } from '../types';
 import { MOOD_PRESETS, Mood } from '../constants';
 
@@ -11,8 +11,7 @@ interface FilterBarProps {
   onClose?: () => void;
 }
 
-export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearch, onClose }) => {
-  const [searchQuery, setSearchQuery] = useState('');
+export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearch }) => {
 
   // Determine active mood based on current filters prop
   const activeMoodId = MOOD_PRESETS.find(m => {
@@ -50,7 +49,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
   };
 
   const clearFilters = () => {
-    setSearchQuery('');
     onSearch(''); // Reset search results
     onChange({
       minVibe: false,
@@ -61,11 +59,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
       maxDistance: 1,
       onlyOpen: false
     });
-  };
-
-  const handleSubmitSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSearch(searchQuery);
   };
 
   const hasActiveFilters = activeMoodId !== null || filters.onlyOpen;

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DialogRequest, subscribeDialogs } from '../services/dialogService';
 
 export const AppDialogHost: React.FC = () => {
     const [queue, setQueue] = useState<DialogRequest[]>([]);
+    const resolvedSetRef = useRef(new WeakSet<DialogRequest>());
 
     useEffect(() => {
         return subscribeDialogs((req) => {
@@ -12,11 +13,18 @@ export const AppDialogHost: React.FC = () => {
 
     const current = queue[0] || null;
 
+    const handleClose = (target: DialogRequest | null, confirmed: boolean) => {
+        if (!target || resolvedSetRef.current.has(target)) return;
+        resolvedSetRef.current.add(target);
+        setQueue((prev) => prev.filter((item) => item !== target));
+        target.resolve(confirmed);
+    };
+
     useEffect(() => {
         if (!current) return;
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                handleClose(current.mode === 'alert');
+                handleClose(current, current.mode === 'alert');
             }
         };
         window.addEventListener('keydown', onKeyDown);
@@ -24,12 +32,6 @@ export const AppDialogHost: React.FC = () => {
     }, [current]);
 
     if (!current) return null;
-
-    const handleClose = (confirmed: boolean) => {
-        const active = queue[0];
-        setQueue((prev) => prev.slice(1));
-        active?.resolve(confirmed);
-    };
 
     const isDanger = current.variant === 'danger';
     const isSuccess = current.variant === 'success';
@@ -43,7 +45,7 @@ export const AppDialogHost: React.FC = () => {
         >
             <div
                 className="absolute inset-0 bg-black/75 backdrop-blur-sm animate-fade-in"
-                onClick={() => handleClose(current.mode === 'alert')}
+                onClick={() => handleClose(current, current.mode === 'alert')}
             />
             <div className="relative w-full max-w-sm bg-[#160b29] border border-white/15 rounded-3xl p-6 shadow-[0_20px_60px_rgba(0,0,0,0.85)] animate-scale-in">
                 <div className="flex items-center gap-3 mb-3">
@@ -75,7 +77,7 @@ export const AppDialogHost: React.FC = () => {
                     {current.mode === 'confirm' && (
                         <button
                             type="button"
-                            onClick={() => handleClose(false)}
+                            onClick={() => handleClose(current, false)}
                             className="flex-1 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 font-bold text-xs uppercase tracking-wider active:scale-95 transition-all"
                         >
                             {current.cancelLabel || 'Cancelar'}
@@ -83,7 +85,7 @@ export const AppDialogHost: React.FC = () => {
                     )}
                     <button
                         type="button"
-                        onClick={() => handleClose(true)}
+                        onClick={() => handleClose(current, true)}
                         className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider text-white shadow-lg active:scale-95 transition-all ${
                             isDanger
                                 ? 'bg-red-600 hover:bg-red-500'

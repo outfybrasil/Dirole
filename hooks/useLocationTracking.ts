@@ -115,10 +115,15 @@ export const useLocationTracking = ({
         };
     }, [userId]);
 
-    const handleForceLocationRefresh = useCallback(async () => {
+    const handleForceLocationRefresh = useCallback(async (onFinished?: () => void) => {
         triggerHaptic();
         setIsLoading(true);
         setGpsStatus('searching');
+
+        const finish = () => {
+            setIsLoading(false);
+            onFinished?.();
+        };
 
         const updateWithCoordinates = async (coords: { latitude: number, longitude: number, accuracy: number }) => {
             try {
@@ -134,7 +139,7 @@ export const useLocationTracking = ({
                 setSearchOrigin(newLoc);
                 await fetchData(newLoc.lat, newLoc.lng);
             } finally {
-                setIsLoading(false);
+                finish();
             }
         };
 
@@ -144,13 +149,13 @@ export const useLocationTracking = ({
                 (err) => {
                     console.warn('GPS refresh failed:', err.message || err);
                     setGpsStatus('unavailable');
-                    setIsLoading(false);
+                    finish();
                 },
                 { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
             );
         } else {
             setGpsStatus('unavailable');
-            setIsLoading(false);
+            finish();
         }
     }, [triggerHaptic, setIsLoading, setUserLocation, setUserAccuracy, setMapTarget, setCurrentMapCenter, setSearchOrigin, fetchData]);
 

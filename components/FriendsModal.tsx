@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { User, FriendUser, FriendshipStatus } from '../types';
-import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, blockUser, submitReport } from '../services/mockService';
+import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, submitReport } from '../services/mockService';
 import { showAlert, showConfirm } from '../services/dialogService';
 import UserAvatar from './UserAvatar';
 
@@ -82,11 +82,22 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
     }, [isOpen, initialTab, scannedUser, initialView]);
 
     useEffect(() => {
-        if (isOpen && currentUser && !isGuest) {
-            fetchData();
-            setSuggestedUsers(getSuggestedUsers());
-        }
-    }, [isOpen, currentUser]);
+        if (!isOpen || !currentUser || isGuest) return;
+        let active = true;
+        setIsLoading(true);
+        setSuggestedUsers(getSuggestedUsers());
+        getFriends(currentUser.id)
+            .then((allData) => {
+                if (!active) return;
+                setFriends(allData.filter(u => u.friendshipStatus === FriendshipStatus.ACCEPTED));
+                setRequests(allData.filter(u => u.friendshipStatus === FriendshipStatus.PENDING_RECEIVED));
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+        return () => { active = false; };
+    }, [isOpen, currentUser?.id, isGuest]);
 
     const fetchData = async () => {
         if (!currentUser || isGuest) return;
@@ -130,16 +141,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
         triggerHaptic();
         await respondToFriendRequest(friendshipId, accept);
         fetchData();
-    };
-
-    const handleBlock = async (targetId: string) => {
-        if (!currentUser || isGuest) return;
-        // eslint-disable-next-line
-        if (await showConfirm("Deseja bloquear este usuário?", { title: 'Bloquear usuário', confirmLabel: 'Bloquear', variant: 'danger' })) {
-            await blockUser(currentUser.id, targetId);
-            fetchData();
-            setSearchResults(prev => prev.filter(u => u.id !== targetId));
-        }
     };
 
     const toggleQr = () => {

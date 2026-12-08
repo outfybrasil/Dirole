@@ -3,7 +3,6 @@ import React, { useState, useMemo } from 'react';
 import { Location, Review, User } from '../types';
 import { submitReview, triggerHaptic, calculateDistance } from '../services/mockService';
 import { showAlert, showConfirm } from '../services/dialogService';
-import { MOCK_USER_ID } from '../constants';
 
 interface ReviewModalProps {
   location: Location;
@@ -96,7 +95,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
     }
 
     const review: Review = {
-      userId: currentUser?.id || MOCK_USER_ID,
+      userId: currentUser?.id || '',
       userName: currentUser?.name || 'Anônimo',
       userAvatar: currentUser?.avatar || '👻',
       locationId: location.id,
@@ -290,7 +289,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
           <div className="pt-4 animate-fade-in" style={{ animationDelay: '600ms' }}>
             <button
               type="submit"
-              disabled={isSubmitting || isTooFar}
+              disabled={isSubmitting || (!isGuest && isTooFar)}
               className={`w-full font-black py-5 rounded-[1.5rem] shadow-2xl active:scale-95 transition-all flex items-center justify-center gap-3 text-xs uppercase tracking-[0.2em] ${isGuest
                 ? 'bg-white/5 text-slate-500 border border-white/5'
                 : isTooFar

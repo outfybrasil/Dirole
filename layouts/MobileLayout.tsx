@@ -17,7 +17,6 @@ const InviteFriendsModal = React.lazy(() => import('../components/InviteFriendsM
 const FriendsModal = React.lazy(() => import('../components/FriendsModal').then(module => ({ default: module.FriendsModal })));
 const NotificationsModal = React.lazy(() => import('../components/NotificationsModal').then(module => ({ default: module.NotificationsModal })));
 const QRScannerModal = React.lazy(() => import('../components/QRScannerModal').then(module => ({ default: module.QRScannerModal })));
-const PrivacyPolicyModal = React.lazy(() => import('../components/PrivacyPolicyModal').then(module => ({ default: module.PrivacyPolicyModal })));
 const DataPrivacyModal = React.lazy(() => import('../components/DataPrivacyModal').then(module => ({ default: module.DataPrivacyModal })));
 const StoryCamera = React.lazy(() => import('../components/StoryCamera').then(module => ({ default: module.StoryCamera })));
 const OnboardingModal = React.lazy(() => import('../components/OnboardingModal').then(module => ({ default: module.OnboardingModal })));
@@ -31,6 +30,7 @@ import { AuthFlow } from '../components/AuthFlow';
 import UserAvatar from '../components/UserAvatar';
 import { SearchBar } from '../components/SearchBar';
 import { RateAppModal } from '../components/RateAppModal';
+import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
 import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
@@ -134,13 +134,11 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     handleBackRef.current = handleBack;
 
     useEffect(() => {
-        let isMounted = true;
         const backListener = App.addListener('backButton', () => {
             handleBackRef.current();
         });
         return () => {
-            isMounted = false;
-            backListener.then(l => l.remove());
+            backListener.then(l => l.remove()).catch(() => {});
         };
     }, []);
 
@@ -214,7 +212,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
     // --- SHARED HANDLERS ---
     const addToast = useCallback((toast: Omit<ToastData, 'id'>) => {
-        const id = Math.random().toString(36).substr(2, 9);
+        const id = Math.random().toString(36).slice(2, 11);
         setToasts(prev => [...prev, { ...toast, id }]);
     }, []);
 
@@ -225,26 +223,40 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     const isRefreshingRef = useRef(isRefreshing);
     useEffect(() => { isRefreshingRef.current = isRefreshing; }, [isRefreshing]);
 
+    const fetchSeqRef = useRef(0);
+
     const fetchData = useCallback(async (lat: number, lng: number, bounds?: MapBounds) => {
+        const seq = ++fetchSeqRef.current;
         if (!isRefreshingRef.current) setIsLoading(true);
         setSearchOrigin({ lat, lng });
 
         try {
-            const queryBounds = bounds || currentMapBounds.current;
+            const queryBounds = bounds || currentMapBounds.current || undefined;
             const data = await getNearbyRoles(lat, lng, queryBounds);
+            if (seq !== fetchSeqRef.current) return;
             setLocations(data);
+            setSelectedLocation((prev) => {
+                if (!prev) return prev;
+                return data.find((l) => l.id === prev.id) || prev;
+            });
             const persistedIds = data.filter((l) => !l.id.startsWith('temp_')).map((l) => l.id);
             if (persistedIds.length > 0) {
-                getStoryCountsByLocations(persistedIds).then(setStoryCounts).catch(() => {});
+                getStoryCountsByLocations(persistedIds)
+                    .then((counts) => {
+                        if (seq === fetchSeqRef.current) setStoryCounts(counts);
+                    })
+                    .catch(() => {});
             } else {
                 setStoryCounts({});
             }
         } catch (err) {
             console.error(err);
         } finally {
-            setIsLoading(false);
-            setIsRefreshing(false);
-            setPullY(0);
+            if (seq === fetchSeqRef.current) {
+                setIsLoading(false);
+                setIsRefreshing(false);
+                setPullY(0);
+            }
         }
     }, []);
 
@@ -423,7 +435,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     const filteredLocations = useMemo(() => {
         let res = locations;
         if (filters.minVibe) res = res.filter(l => l.stats.avgVibe > 2.3);
-        if (filters.lowCost) res = res.filter(l => l.stats.avgPrice < 1.7);
+        if (filters.lowCost) res = res.filter(l => l.stats.avgPrice > 0 && l.stats.avgPrice < 1.7);
         if (filters.onlyOpen) res = res.filter(l => l.isOpen);
         if (filters.minCrowd) res = res.filter(l => l.stats.avgCrowd >= (filters.minCrowd || 0));
         if (filters.maxCrowd) res = res.filter(l => l.stats.avgCrowd <= (filters.maxCrowd || 5));
@@ -447,7 +459,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             if (results.length > 0) {
                 setLocations(results);
                 setMapTarget({ lat: results[0].latitude, lng: results[0].longitude });
-                setFilters(prev => ({ ...prev, maxDistance: 30, types: [], minVibe: false, lowCost: false, onlyOpen: false }));
+                setFilters(prev => ({ ...prev, maxDistance: 30, types: [], minVibe: false, lowCost: false, onlyOpen: false, minCrowd: undefined, maxCrowd: undefined }));
             } else {
                 addToast({ title: "Não encontrado", message: "Nenhum local encontrado.", type: 'error' });
             }
@@ -475,7 +487,11 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         setIsQRScannerOpen(false);
         triggerHaptic();
         if (decodedText.startsWith('dirole:')) {
-            const friendId = decodedText.split(':')[1];
+            const friendId = decodedText.slice('dirole:'.length).trim();
+            if (!friendId || !/^[0-9a-f-]{36}$/i.test(friendId)) {
+                addToast({ title: "QR Code Inválido", message: "ID de usuário inválido.", type: 'error' });
+                return;
+            }
             if (friendId === currentUser?.id) {
                 addToast({ title: "Código Próprio", message: "Você escaneou seu próprio código!", type: 'info' });
                 return;
@@ -533,7 +549,10 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             setIsRefreshing(true);
             setPullY(REFRESH_THRESHOLD);
             triggerHaptic(20);
-            handleForceLocationRefresh();
+            handleForceLocationRefresh(() => {
+                setIsRefreshing(false);
+                setPullY(0);
+            });
         } else {
             setPullY(0);
         }
@@ -676,10 +695,17 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 </div>
 
                 {isLoading && !isRefreshing && (
-                    <div className={`absolute inset-0 z-[500] flex flex-col items-center justify-center ${locations.length === 0 ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/20'}`}>
-                        <i className="fas fa-satellite-dish text-4xl text-dirole-primary animate-pulse mb-4"></i>
-                        <p className="text-white font-bold animate-pulse">{locations.length === 0 ? 'Buscando rolês...' : 'Atualizando...'}</p>
-                    </div>
+                    locations.length === 0 ? (
+                        <div className="absolute inset-0 z-[80] pointer-events-none flex flex-col items-center justify-center bg-black/50 backdrop-blur-sm">
+                            <i className="fas fa-satellite-dish text-4xl text-dirole-primary animate-pulse mb-4"></i>
+                            <p className="text-white font-bold animate-pulse">Buscando rolês...</p>
+                        </div>
+                    ) : (
+                        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[80] pointer-events-none flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0f0518]/90 border border-white/15 shadow-lg backdrop-blur-md">
+                            <i className="fas fa-circle-notch animate-spin text-xs text-dirole-primary"></i>
+                            <span className="text-[11px] font-bold text-white tracking-wide">Atualizando...</span>
+                        </div>
+                    )
                 )}
 
                 {(activeTab === 'map' || activeTab === 'list') && (
@@ -821,7 +847,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                             <button
                                 type="button"
                                 aria-label="Centralizar no meu GPS"
-                                onClick={handleForceLocationRefresh}
+                                onClick={() => { void handleForceLocationRefresh(); }}
                                 className="w-11 h-11 rounded-2xl bg-[#0f0518]/90 backdrop-blur-md text-white shadow-xl flex items-center justify-center border border-white/15 active:scale-90 transition-all pointer-events-auto"
                             >
                                 <i className="fas fa-crosshairs text-base text-dirole-primary"></i>
@@ -841,7 +867,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                 className="relative w-11 h-11 rounded-2xl bg-[#0f0518]/90 backdrop-blur-md text-white shadow-xl flex items-center justify-center border border-white/15 active:scale-90 transition-all pointer-events-auto md:hidden"
                             >
                                 <i className="fas fa-sliders-h text-base"></i>
-                                {(filters.types.length > 0 || filters.minVibe || filters.lowCost || filters.onlyOpen) && (
+                                {(filters.types.length > 0 || filters.minVibe || filters.lowCost || filters.onlyOpen || filters.minCrowd || filters.maxCrowd) && (
                                     <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-dirole-secondary border-2 border-[#0f0518]"></span>
                                 )}
                             </button>
@@ -911,7 +937,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
                 {isFriendsModalOpen && <FriendsModal isOpen={isFriendsModalOpen} onClose={() => { setIsFriendsModalOpen(false); setScannedUser(null); setFriendsModalView('default'); }} currentUser={currentUser} initialTab={friendsModalTab} initialView={friendsModalView} scannedUser={scannedUser} onLogout={handleLogout} onOpenScanner={() => { setIsFriendsModalOpen(false); setTimeout(() => setIsQRScannerOpen(true), 300); }} onShowToast={(title, message, type) => addToast({ title, message, type: type as any })} />}
 
-                {isStoryCameraOpen && storyLocation && <StoryCamera isOpen={isStoryCameraOpen} locationId={storyLocation.id} locationName={storyLocation.name} onClose={() => setIsStoryCameraOpen(false)} onStoryPosted={() => { setIsStoryCameraOpen(false); setStoryLocation(null); setDetailsRefreshTrigger(Date.now()); addToast({ title: "Story Postado! 📸", message: "Seu story ficará visível por 6 horas.", type: 'success' }); checkReviewRequest(); }} />}
+                {isStoryCameraOpen && storyLocation && <StoryCamera isOpen={isStoryCameraOpen} locationId={storyLocation.id} locationName={storyLocation.name} onClose={() => setIsStoryCameraOpen(false)} onStoryPosted={() => { const locId = storyLocation.id; setIsStoryCameraOpen(false); setStoryLocation(null); setDetailsRefreshTrigger(Date.now()); setStoryCounts((prev) => ({ ...prev, [locId]: (prev[locId] || 0) + 1 })); addToast({ title: "Story Postado! 📸", message: "Seu story ficará visível por 6 horas.", type: 'success' }); checkReviewRequest(); }} />}
 
                 <RateAppModal
                     isOpen={isRateModalOpen}

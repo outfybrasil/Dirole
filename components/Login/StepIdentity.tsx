@@ -25,6 +25,12 @@ export const StepIdentity: React.FC<StepIdentityProps> = ({
     const [mode, setMode] = useState<'emoji' | 'photo'>('emoji');
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
+    useEffect(() => {
+        return () => {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+        };
+    }, [previewUrl]);
+
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
@@ -78,7 +84,14 @@ export const StepIdentity: React.FC<StepIdentityProps> = ({
                     <div className="flex justify-center gap-4 mb-3">
                         <button
                             type="button"
-                            onClick={() => { setMode('emoji'); setAvatarFile(null); }}
+                            onClick={() => {
+                        setMode('emoji');
+                        setAvatarFile(null);
+                        if (previewUrl) {
+                            URL.revokeObjectURL(previewUrl);
+                            setPreviewUrl(null);
+                        }
+                    }}
                             className={`text-xs font-bold px-4 py-2 rounded-full transition-all ${mode === 'emoji' ? 'bg-white text-black' : 'bg-white/10 text-slate-400'}`}
                         >
                             Escolher Avatar

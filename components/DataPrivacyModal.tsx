@@ -35,7 +35,7 @@ export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onCl
                 </div>
 
                 {/* Content */}
-                <div className="flex-1 overflow-y-auto px-8 py-4 custom-scrollbar">
+                <div className="flex-1 overflow-y-auto px-8 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] custom-scrollbar">
                     <p className="text-xs text-slate-400 mb-6 leading-relaxed">
                         Conforme a Lei Geral de Proteção de Dados (LGPD), você tem total acesso aos dados que armazenamos sobre você.
                     </p>

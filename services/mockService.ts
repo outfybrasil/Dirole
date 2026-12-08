@@ -20,6 +20,11 @@ const safeJsonParse = <T>(val: unknown, fallback: T): T => {
     return fallback;
 };
 
+const PUBLIC_PROFILE_COLUMNS = 'id, user_id, name, nickname, avatar, points, xp, level, gender, badges';
+
+const escapeLikeFilter = (value: string) =>
+    value.trim().replace(/[,().*\\]/g, '').replace(/[%_]/g, '').trim();
+
 const mapProfileRowToUser = (row: any): User => ({
     id: row.user_id || row.id,
     name: row.name || 'Usuário',
@@ -322,7 +327,7 @@ export const syncUserProfile = async (authId: string, meta: any): Promise<User |
         if (existing) {
             const updates: Record<string, any> = {};
             if (meta?.nickname && meta.nickname !== existing.nickname) updates.nickname = meta.nickname;
-            if (meta?.avatar && meta.avatar !== existing.avatar) updates.avatar = meta.avatar;
+            if (meta?.avatar && (!existing.avatar || existing.avatar === '😎')) updates.avatar = meta.avatar;
             if (meta?.gender && meta.gender !== existing.gender) updates.gender = meta.gender;
 
             let finalRow = existing;
@@ -428,10 +433,11 @@ export const getUserProfile = (): User | null => {
 };
 
 export const getUserById = async (userId: string): Promise<User | null> => {
+    if (!userId || userId.startsWith('guest_')) return null;
     try {
         const { data, error } = await supabase
             .from('profiles')
-            .select('*')
+            .select(PUBLIC_PROFILE_COLUMNS)
             .eq('user_id', userId)
             .maybeSingle();
 
@@ -474,7 +480,7 @@ export const updateUserProgress = async (userId: string, pointsToAdd: number) =>
         const newPoints = (profile.points || 0) + pointsToAdd;
         const newXp = (profile.xp || 0) + pointsToAdd;
 
-        let newLevel = profile.level || 1;
+        let newLevel = Number(profile.level) || 1;
         for (let i = LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
             if (newXp >= LEVEL_THRESHOLDS[i].xp) {
                 newLevel = LEVEL_THRESHOLDS[i].level;
@@ -556,13 +562,13 @@ export const toggleFavorite = async (locationId: string): Promise<User | null> =
 export const getSuggestedUsers = (): FriendUser[] => [];
 
 export const searchUsers = async (query: string, currentUserId: string): Promise<FriendUser[]> => {
-    const clean = query.trim().replace(/[,().*\\]/g, '');
+    const clean = escapeLikeFilter(query);
     if (!clean) return [];
 
     try {
         const { data: profiles, error } = await supabase
             .from('profiles')
-            .select('*')
+            .select(PUBLIC_PROFILE_COLUMNS)
             .or(`name.ilike.%${clean}%,nickname.ilike.%${clean}%`)
             .neq('user_id', currentUserId)
             .limit(30);
@@ -629,7 +635,7 @@ export const getFriends = async (currentUserId: string): Promise<FriendUser[]> =
         const friendIds = Array.from(friendIdToRel.keys());
         const { data: profiles, error: profErr } = await supabase
             .from('profiles')
-            .select('*')
+            .select(PUBLIC_PROFILE_COLUMNS)
             .in('user_id', friendIds);
 
         if (profErr || !profiles) return [];
@@ -808,7 +814,7 @@ export const getPendingFriendRequests = async (userId: string): Promise<FriendUs
         const requesterIds = requests.map((r) => r.requester_id);
         const { data: profiles } = await supabase
             .from('profiles')
-            .select('*')
+            .select(PUBLIC_PROFILE_COLUMNS)
             .in('user_id', requesterIds);
 
         const reqMap = new Map(requests.map((r) => [r.requester_id, r.id]));
@@ -893,8 +899,8 @@ const mapExternalToLocation = (item: any, source: 'osm' | 'photon'): Location =>
             type = LocationType.RESTAURANTE;
         }
     } else {
-        lat = item.geometry.coordinates[1];
-        lon = item.geometry.coordinates[0];
+        lat = item.geometry?.coordinates?.[1];
+        lon = item.geometry?.coordinates?.[0];
         name = item.properties?.name || 'Local';
         const p = item.properties || {};
         const street = p.street || p.road || '';
@@ -959,7 +965,7 @@ const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Pr
 
         return data.elements
             .map((el: any) => mapExternalToLocation(el, 'osm'))
-            .filter((l: Location) => l.name && l.name !== 'Local Sem Nome');
+            .filter((l: Location) => l.name && l.name !== 'Local Sem Nome' && Number.isFinite(l.latitude) && Number.isFinite(l.longitude));
     } catch {
         return [];
     } finally {
@@ -977,9 +983,9 @@ const fetchFromPhoton = async (lat: number, lng: number): Promise<Location[]> =>
         ]);
         const data1 = res1.ok ? await res1.json() : { features: [] };
         const data2 = res2.ok ? await res2.json() : { features: [] };
-        return [...(data1.features || []), ...(data2.features || [])].map((f: any) =>
-            mapExternalToLocation(f, 'photon')
-        );
+        return [...(data1.features || []), ...(data2.features || [])]
+            .map((f: any) => mapExternalToLocation(f, 'photon'))
+            .filter((l: Location) => Number.isFinite(l.latitude) && Number.isFinite(l.longitude));
     } catch {
         return [];
     } finally {
@@ -990,7 +996,7 @@ const fetchFromPhoton = async (lat: number, lng: number): Promise<Location[]> =>
 // --- LOCATIONS ---
 
 export const searchLocations = async (query: string, userLat: number, userLng: number): Promise<Location[]> => {
-    const clean = query.trim().replace(/[,().*\\]/g, '');
+    const clean = escapeLikeFilter(query);
     if (!clean) return [];
 
     try {
@@ -1116,18 +1122,17 @@ export const createLocation = async (
 };
 
 export const verifyLocation = async (id: string, userId?: string): Promise<Location | null> => {
+    if (!userId || userId.startsWith('guest_') || id.startsWith('temp_')) return null;
     try {
-        if (userId && !userId.startsWith('guest_')) {
-            const { error: verErr } = await supabase
-                .from('verifications')
-                .insert({ location_id: id, user_id: userId });
-            if (verErr) {
-                if (verErr.code === '23505') {
-                    // User already verified this location — do NOT increment again
-                    return null;
-                }
-                throw verErr;
+        const { error: verErr } = await supabase
+            .from('verifications')
+            .insert({ location_id: id, user_id: userId });
+        if (verErr) {
+            if (verErr.code === '23505') {
+                // User already verified this location — do NOT increment again
+                return null;
             }
+            throw verErr;
         }
 
         const { data: loc, error: fetchErr } = await supabase
@@ -1196,6 +1201,7 @@ export const updateLocationDetails = async (locationId: string, updates: Partial
         if (updates.officialDescription !== undefined) payload.official_description = updates.officialDescription;
         if (updates.instagram !== undefined) payload.instagram = updates.instagram;
         if (updates.whatsapp !== undefined) payload.whatsapp = updates.whatsapp;
+        if (updates.isOpen !== undefined) payload.is_open = updates.isOpen;
         if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
 
         const { error } = await supabase.from('locations').update(payload).eq('id', locationId);
@@ -1302,33 +1308,35 @@ export const submitReview = async (review: Review, locationContext?: Location): 
         await updateUserProgress(review.userId, 10);
 
         const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
-        const { data: recentReviews } = await supabase
+        const { data: recentReviews, error: reviewsErr } = await supabase
             .from('reviews')
             .select('crowd, vibe, price, gender')
             .eq('location_id', finalLocationId)
-            .gte('created_at', sixHoursAgo);
+            .gte('created_at', sixHoursAgo)
+            .limit(500);
 
-        const list = recentReviews || [];
-        const count = list.length;
-        const avgCrowd = count ? list.reduce((acc, r) => acc + (r.crowd || 0), 0) / count : 0;
-        const avgVibe = count ? list.reduce((acc, r) => acc + (r.vibe || 0), 0) / count : 0;
-        const avgPrice = count ? list.reduce((acc, r) => acc + (r.price || 0), 0) / count : 0;
-        const avgGender = count ? list.reduce((acc, r) => acc + (r.gender || 0), 0) / count : 0;
+        if (!reviewsErr && recentReviews) {
+            const count = recentReviews.length;
+            const avgCrowd = count ? recentReviews.reduce((acc, r) => acc + (r.crowd || 0), 0) / count : 0;
+            const avgVibe = count ? recentReviews.reduce((acc, r) => acc + (r.vibe || 0), 0) / count : 0;
+            const avgPrice = count ? recentReviews.reduce((acc, r) => acc + (r.price || 0), 0) / count : 0;
+            const avgGender = count ? recentReviews.reduce((acc, r) => acc + (r.gender || 0), 0) / count : 0;
 
-        await supabase
-            .from('locations')
-            .update({
-                stats: {
-                    avgCrowd,
-                    avgVibe,
-                    avgPrice,
-                    avgGender,
-                    reviewCount: count,
-                    lastUpdated: new Date().toISOString(),
-                },
-                updated_at: new Date().toISOString(),
-            })
-            .eq('id', finalLocationId);
+            await supabase
+                .from('locations')
+                .update({
+                    stats: {
+                        avgCrowd,
+                        avgVibe,
+                        avgPrice,
+                        avgGender,
+                        reviewCount: count,
+                        lastUpdated: new Date().toISOString(),
+                    },
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', finalLocationId);
+        }
 
         triggerHaptic([50, 50]);
         return true;
@@ -1354,7 +1362,7 @@ export const getLeaderboard = async (
 
         const { data, error } = await supabase
             .from('profiles')
-            .select('*')
+            .select(PUBLIC_PROFILE_COLUMNS)
             .order('points', { ascending: false })
             .limit(50);
 
@@ -1413,10 +1421,11 @@ export const getEventsForLocation = async (location: Location): Promise<Location
         return data.map((row) => ({
             id: row.id,
             title: row.title,
-            date: row.date,
+            date: row.date ? new Date(row.date) : new Date(),
+            category: row.category || 'Show',
             description: row.description || '',
             imageUrl: row.image_url || undefined,
-        })) as LocationEvent[];
+        }));
     } catch {
         return [];
     }
@@ -1527,6 +1536,7 @@ export const createStory = async (
     locationName: string,
     photoOrFile: string | File
 ): Promise<any | null> => {
+    if (!userId || userId.startsWith('guest_') || locationId.startsWith('temp_')) return null;
     try {
         const photoUrl = typeof photoOrFile === 'string' ? photoOrFile : await uploadFile(photoOrFile);
         const now = new Date();

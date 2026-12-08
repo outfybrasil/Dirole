@@ -76,6 +76,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 
     useEffect(() => {
         if (isOpen && location) {
+            let cancelled = false;
             setLoadingData(true);
             setActiveTab('overview');
             setHasVoted(false); // Reset vote state on open
@@ -87,10 +88,12 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 
             // Safety timeout: stop loading after 8s no matter what
             const safetyTimer = setTimeout(() => {
-                setLoadingData((current) => {
-                    if (current) console.warn("Forcing stop loading data in modal due to timeout");
-                    return false;
-                });
+                if (!cancelled) {
+                    setLoadingData((current) => {
+                        if (current) console.warn("Forcing stop loading data in modal due to timeout");
+                        return false;
+                    });
+                }
             }, 8000);
 
             Promise.all([
@@ -99,6 +102,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 getGalleryForLocation(location.id),
                 getStoriesByLocation(location.id)
             ]).then(([revs, evts, pics, strs]) => {
+                if (cancelled) return;
                 setReviews(revs);
                 setEvents(evts);
                 setGallery(pics);
@@ -110,20 +114,22 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     if (revs.some(r => r.userId === user.id)) {
                         setHasVoted(true);
                     } else {
-                        // Check verifications collection specifically for the "Validar Local" button
                         checkVerification(location.id, user.id).then(voted => {
-                            if (voted) setHasVoted(true);
+                            if (!cancelled && voted) setHasVoted(true);
                         });
                     }
                 }
             }).catch(err => {
-                console.error("Error loading location details:", err);
+                if (!cancelled) console.error("Error loading location details:", err);
             }).finally(() => {
                 clearTimeout(safetyTimer);
-                setLoadingData(false);
+                if (!cancelled) setLoadingData(false);
             });
 
-            return () => clearTimeout(safetyTimer);
+            return () => {
+                cancelled = true;
+                clearTimeout(safetyTimer);
+            };
         }
     }, [isOpen, location, refreshTrigger]);
 
@@ -158,7 +164,15 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 
         triggerHaptic();
         setHasVoted(true);
-        await verifyLocation(location.id, user.id);
+        try {
+            const updated = await verifyLocation(location.id, user.id);
+            if (!updated) {
+                setHasVoted(false);
+            }
+        } catch {
+            setHasVoted(false);
+            onShowToast?.('Erro', 'Não foi possível validar o local agora.', 'error');
+        }
     }
 
     const handleQuickVote = async (crowdLevel: number, vibeLevel: number) => {
@@ -522,11 +536,13 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
             <div className="grid grid-cols-3 gap-1">
                 {gallery.map(item => (
                     <div key={item.id} className="relative aspect-square group overflow-hidden bg-slate-800 rounded-lg">
-                        <img src={item.imageUrl} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                        <img src={item.imageUrl} alt={`Foto de ${item.userName}`} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
 
                         <button
+                            type="button"
+                            aria-label="Denunciar foto"
                             onClick={() => onReport && onReport(item.id, 'photo', 'Foto da Galeria')}
-                            className="absolute top-1 right-1 bg-black/50 text-white w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="absolute top-1 right-1 bg-black/60 text-white w-6 h-6 rounded-full flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                             title="Denunciar Foto"
                         >
                             <i className="fas fa-flag text-[10px]"></i>
@@ -641,9 +657,13 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 whatsapp: editWpp,
                 isOpen: editIsOpen
             });
-            if (success && onShowToast) {
-                onShowToast("Sucesso", "Informações atualizadas!", "success");
+            if (success) {
+                onShowToast?.("Sucesso", "Informações atualizadas!", "success");
+            } else {
+                onShowToast?.("Erro", "Não foi possível salvar as alterações.", "error");
             }
+        } catch {
+            onShowToast?.("Erro", "Não foi possível salvar as alterações.", "error");
         } finally {
             setIsSavingOwner(false);
         }
@@ -836,8 +856,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 </div>
 
                 {/* Floating Bottom Bar */}
-                {/* Floating Bottom Bar - SUPER OTIMIZADO */}
-                <div className="absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-[#0f0518] via-[#0f0518] to-transparent z-50">
+                <div className="absolute bottom-0 left-0 right-0 p-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] bg-gradient-to-t from-[#0f0518] via-[#0f0518] to-transparent z-50">
                     <div className="flex flex-col gap-2">
                         {/* Row 1: Quick Actions (Icons Only / Brand Logos) */}
                         <div className="grid grid-cols-4 gap-2">
@@ -859,11 +878,24 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                 onClick={(e) => {
                                     e.preventDefault();
                                     triggerHaptic();
+                                    const fallbackUrl = `https://99app.com/route?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`;
                                     window.open(`taxis99://call?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`, '_system');
-                                    // Fallback if app not installed
-                                    setTimeout(() => {
-                                        window.open(`https://99app.com/route?end_lat=${location.latitude}&end_lng=${location.longitude}&end_name=${encodeURIComponent(location.name)}`, '_blank', 'noopener,noreferrer');
-                                    }, 500);
+                                    // Fallback only if app did not open (page remained visible)
+                                    let timer: number | undefined;
+                                    const onVisibility = () => {
+                                        if (document.hidden && timer) {
+                                            window.clearTimeout(timer);
+                                            timer = undefined;
+                                            document.removeEventListener('visibilitychange', onVisibility);
+                                        }
+                                    };
+                                    document.addEventListener('visibilitychange', onVisibility);
+                                    timer = window.setTimeout(() => {
+                                        document.removeEventListener('visibilitychange', onVisibility);
+                                        if (!document.hidden) {
+                                            window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+                                        }
+                                    }, 600);
                                 }}
                                 className="h-14 bg-[#FFDA00] border border-yellow-500/50 rounded-xl flex items-center justify-center active:scale-95 transition-all hover:bg-yellow-400 text-black group overflow-hidden"
                             >

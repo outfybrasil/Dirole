@@ -16,19 +16,34 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({ isOpen, 
     const [friends, setFriends] = useState<FriendUser[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [message, setMessage] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
     const [isSending, setIsSending] = useState(false);
 
     useEffect(() => {
-        if (isOpen && currentUser) {
-            loadFriends();
+        if (!isOpen) {
+            setSelectedIds([]);
+            setMessage('');
+            return;
         }
-    }, [isOpen, currentUser]);
-
-    const loadFriends = async () => {
-        if (!currentUser) return;
-        const all = await getFriends(currentUser.id);
-        setFriends(all.filter(f => f.friendshipStatus === FriendshipStatus.ACCEPTED));
-    };
+        setSelectedIds([]);
+        setMessage('');
+        if (!currentUser || currentUser.id.startsWith('guest_')) {
+            setFriends([]);
+            return;
+        }
+        let active = true;
+        setIsLoading(true);
+        getFriends(currentUser.id)
+            .then((all) => {
+                if (!active) return;
+                setFriends(all.filter(f => f.friendshipStatus === FriendshipStatus.ACCEPTED));
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+        return () => { active = false; };
+    }, [isOpen, currentUser?.id, location?.id]);
 
     const toggleSelection = (id: string) => {
         triggerHaptic(10);
@@ -84,7 +99,12 @@ export const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({ isOpen, 
 
                 <div className="flex-1 overflow-y-auto p-6 space-y-8 relative z-10 custom-scrollbar">
 
-                    {friends.length === 0 ? (
+                    {isLoading ? (
+                        <div className="flex flex-col items-center justify-center py-20 gap-4">
+                            <div className="w-8 h-8 border-2 border-dirole-primary border-t-transparent rounded-full animate-spin"></div>
+                            <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Carregando amigos...</span>
+                        </div>
+                    ) : friends.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-20 text-slate-500 animate-fade-in" style={{ animationDelay: '200ms' }}>
                             <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center mb-6 border border-white/5">
                                 <i className="fas fa-user-friends text-2xl opacity-20"></i>
