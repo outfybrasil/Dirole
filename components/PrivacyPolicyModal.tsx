@@ -30,7 +30,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
+          <button type="button" aria-label="Fechar política de privacidade" onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
             <i className="fas fa-times"></i>
           </button>
         </div>
@@ -60,10 +60,13 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
           </section>
 
           <section className="space-y-4 animate-fade-in" style={{ animationDelay: '300ms' }}>
-            <h3 className="text-[10px] font-black text-dirole-primary uppercase tracking-[0.3em]">2. Uso das Informações</h3>
+            <h3 className="text-[10px] font-black text-dirole-primary uppercase tracking-[0.3em]">2. Base Legal, Uso e Armazenamento</h3>
             <div className="p-6 rounded-[1.5rem] bg-indigo-500/[0.03] border border-indigo-500/10 space-y-3">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tight leading-relaxed">
+                TRATAMOS SEUS DADOS COM BASE NA EXECUÇÃO DO SERVIÇO (ART. 7º, V DA LGPD) E NO SEU CONSENTIMENTO LIVRE (ART. 7º, I) PARA GPS, CÂMERA E STORIES. O DIROLE É DESTINADO A MAIORES DE 18 ANOS.
+              </p>
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight leading-relaxed">
-                UTILIZAMOS SEUS DADOS PARA FORNECER O SERVIÇO DE "TERMÔMETRO SOCIAL", FACILITAR INTERAÇÕES (AMIZADES, CONVITES) E GARANTIR A SEGURANÇA DA COMUNIDADE.
+                SEUS DADOS SÃO ARMAZENADOS COM CRIPTOGRAFIA EM TRÂNSITO (TLS/HTTPS) EM INFRAESTRUTURA SUPABASE (POSTGRESQL COM ROW LEVEL SECURITY). STORIES EXPIRAM E SÃO REMOVIDOS AUTOMATICAMENTE APÓS 6 HORAS.
               </p>
             </div>
           </section>
@@ -88,16 +91,17 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
                 <i className="fas fa-trash-alt"></i>
                 <p className="text-[10px] font-black uppercase tracking-widest">Exclusão Permanente</p>
               </div>
-              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tight leading-relaxed">
-                A EXCLUSÃO DA CONTA EM <span className="text-white">PERFIL &gt; DADOS & PRIVACIDADE</span> ELIMINA DEFINITIVAMENTE SEUS DADOS DOS NOSSOS SERVIDORES EM ATÉ 30 DIAS (PRAZO LGPD).
+              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight leading-relaxed">
+                A EXCLUSÃO DA CONTA EM <span className="text-white">PERFIL &gt; AJUSTES &gt; EXCLUIR MINHA CONTA PERMANENTEMENTE</span> ELIMINA IMEDIATAMENTE SEU PERFIL, AMIZADES, CONVITES E DADOS ASSOCIADOS DOS NOSSOS SERVIDORES (CONFORME ART. 18 DA LGPD).
               </p>
             </div>
           </section>
 
           <section className="space-y-4 animate-fade-in" style={{ animationDelay: '500ms' }}>
-            <h3 className="text-[10px] font-black text-dirole-primary uppercase tracking-[0.3em]">4. Contato</h3>
+            <h3 className="text-[10px] font-black text-dirole-primary uppercase tracking-[0.3em]">4. Controlador e Encarregado (DPO)</h3>
             <div className="p-6 rounded-[1.5rem] bg-white/[0.02] border border-white/5 flex flex-col items-center justify-center text-center">
-              <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-4">DÚVIDAS OU SUPORTE?</p>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">CONTROLADOR: OUTFY BRASIL — DIROLE</p>
+              <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-4">CANAL DO ENCARREGADO DE DADOS (DPO) E SUPORTE:</p>
               <a href="mailto:outfybrasil@gmail.com" className="px-6 py-3 rounded-xl bg-white/5 text-dirole-primary font-black text-xs uppercase tracking-widest hover:bg-white/10 transition-all border border-white/5">
                 outfybrasil@gmail.com
               </a>
@@ -105,27 +109,15 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
           </section>
         </div>
 
-        <div className="p-8 pb-10 border-t border-white/5 bg-white/[0.02] relative z-20">
+        <div className="p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] border-t border-white/5 bg-white/[0.02] relative z-20">
           <button
+            type="button"
             onClick={onClose}
             className="w-full bg-white text-black font-black py-5 rounded-[1.5rem] shadow-2xl active:scale-95 transition-all text-xs uppercase tracking-[0.2em] hover:bg-slate-200"
           >
             LI E CONCORDO
           </button>
         </div>
-
-        <style>{`
-          .custom-scrollbar::-webkit-scrollbar {
-            width: 4px;
-          }
-          .custom-scrollbar::-webkit-scrollbar-track {
-            background: rgba(255, 255, 255, 0.05);
-          }
-          .custom-scrollbar::-webkit-scrollbar-thumb {
-            background: rgba(139, 92, 246, 0.3);
-            border-radius: 10px;
-          }
-        `}</style>
       </div>
     </div>
   );

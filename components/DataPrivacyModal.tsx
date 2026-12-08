@@ -10,6 +10,37 @@ interface DataPrivacyModalProps {
 export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onClose, currentUser }) => {
     if (!isOpen || !currentUser) return null;
 
+    const lgpdConsent = typeof window !== 'undefined' ? (localStorage.getItem('dirole_lgpd_consent') || 'pendente') : 'pendente';
+
+    const handleDownloadData = () => {
+        const exportPayload = {
+            exportedAt: new Date().toISOString(),
+            controller: 'Outfy Brasil — Dirole',
+            law: 'LGPD (Lei nº 13.709/2018)',
+            lgpdConsent,
+            profile: {
+                id: currentUser.id,
+                name: currentUser.name,
+                nickname: currentUser.nickname || null,
+                email: currentUser.email || null,
+                level: currentUser.level,
+                xp: currentUser.xp,
+                points: currentUser.points,
+                favoritesCount: currentUser.favorites?.length || 0,
+                badgesCount: currentUser.badges?.length || 0,
+            }
+        };
+        const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dirole-meus-dados-${currentUser.id.slice(0, 8)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <div className="fixed inset-0 z-[702] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] pointer-events-auto transition-opacity" onClick={onClose}></div>
@@ -29,7 +60,7 @@ export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onCl
                             <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Transparência LGPD</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
+                    <button type="button" aria-label="Fechar meus dados" onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white transition-all active:scale-90">
                         <i className="fas fa-times"></i>
                     </button>
                 </div>
@@ -47,8 +78,10 @@ export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onCl
                         </div>
 
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
-                            <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Nome de Exibição</label>
-                            <p className="text-sm text-white font-bold">{currentUser.name}</p>
+                            <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Nome / Apelido</label>
+                            <p className="text-sm text-white font-bold">
+                                {currentUser.name}{currentUser.nickname ? ` (@${currentUser.nickname})` : ''}
+                            </p>
                         </div>
 
                         {currentUser.email && (
@@ -60,21 +93,32 @@ export const DataPrivacyModal: React.FC<DataPrivacyModalProps> = ({ isOpen, onCl
 
                         <div className="grid grid-cols-2 gap-4">
                             <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
-                                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Status</label>
-                                <span className="text-xs font-black text-green-400 uppercase bg-green-400/10 px-2 py-1 rounded-md">Ativo</span>
+                                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Consentimento LGPD</label>
+                                <span className="text-xs font-black text-green-400 uppercase bg-green-400/10 px-2 py-1 rounded-md">
+                                    {lgpdConsent === 'accepted' ? 'Aceito' : lgpdConsent === 'essential' ? 'Essenciais' : 'Ativo'}
+                                </span>
                             </div>
                             <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
-                                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Nível</label>
-                                <span className="text-xs font-black text-yellow-400 uppercase bg-yellow-400/10 px-2 py-1 rounded-md">Level {currentUser.level}</span>
+                                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Nível / XP</label>
+                                <span className="text-xs font-black text-yellow-400 uppercase bg-yellow-400/10 px-2 py-1 rounded-md">
+                                    Lvl {currentUser.level} • {currentUser.xp || 0} XP
+                                </span>
                             </div>
                         </div>
 
-                        <div className="border-t border-white/5 pt-4 mt-4">
+                        <div className="border-t border-white/5 pt-4 mt-4 space-y-3">
+                            <button
+                                type="button"
+                                onClick={handleDownloadData}
+                                className="flex items-center justify-center gap-2 w-full bg-white text-black hover:bg-slate-200 font-black py-4 rounded-2xl transition-all text-[10px] uppercase tracking-widest active:scale-95"
+                            >
+                                <i className="fas fa-download"></i> Baixar Meus Dados (JSON)
+                            </button>
                             <a
-                                href="mailto:outfybrasil@gmail.com?subject=Solicitação de Dados - Dirole"
+                                href="mailto:outfybrasil@gmail.com?subject=Solicitação de Dados LGPD - Dirole"
                                 className="flex items-center justify-center gap-2 w-full bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 font-black py-4 rounded-2xl transition-all text-[10px] uppercase tracking-widest border border-blue-500/20"
                             >
-                                <i className="fas fa-file-export"></i> Solicitar Cópia Completa
+                                <i className="fas fa-envelope"></i> Falar com DPO / Cópia Completa
                             </a>
                         </div>
                     </div>

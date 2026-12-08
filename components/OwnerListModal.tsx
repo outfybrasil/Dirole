@@ -20,17 +20,21 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        if (isOpen && currentUser) {
-            setIsLoading(true);
-            getLocationsByUser(currentUser.id)
-                .then(docs => {
-                    const owned = docs.filter(l => l.ownerId === currentUser.id);
-                    setLocations(owned);
-                })
-                .catch(err => console.error("Error fetching owner locations:", err))
-                .finally(() => setIsLoading(false));
-        }
-    }, [isOpen, currentUser]);
+        if (!isOpen || !currentUser) return;
+        let active = true;
+        setIsLoading(true);
+        getLocationsByUser(currentUser.id)
+            .then(docs => {
+                if (!active) return;
+                const owned = docs.filter(l => l.ownerId === currentUser.id);
+                setLocations(owned);
+            })
+            .catch(err => console.error("Error fetching owner locations:", err))
+            .finally(() => {
+                if (active) setIsLoading(false);
+            });
+        return () => { active = false; };
+    }, [isOpen, currentUser?.id]);
 
     if (!isOpen) return null;
 
@@ -51,6 +55,8 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
                         </div>
                     </div>
                     <button
+                        type="button"
+                        aria-label="Fechar meus negócios"
                         onClick={() => { triggerHaptic(); onClose(); }}
                         className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 active:scale-90 flex items-center justify-center transition-all text-slate-400 group"
                     >

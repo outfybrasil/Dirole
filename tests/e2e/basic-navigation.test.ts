@@ -324,4 +324,111 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
 
         expect(pageErrors).toEqual([]);
     });
+
+    test('6. Profile tabs (Status, Perfil, Ajustes) + LGPD full verification', async ({ page }) => {
+        const pageErrors: string[] = [];
+        const nativeDialogs: string[] = [];
+        page.on('pageerror', (err) => pageErrors.push(err.message));
+        page.on('dialog', async (d) => {
+            nativeDialogs.push(d.message());
+            await d.dismiss();
+        });
+
+        await page.addInitScript(() => {
+            Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true });
+            localStorage.setItem('dirole_user_profile', JSON.stringify({
+                id: '00000000-0000-4000-8000-000000000002',
+                name: 'Ana Silva',
+                nickname: 'AnaQA',
+                email: 'ana@dirole.app.br',
+                avatar: '😎',
+                points: 250,
+                xp: 250,
+                level: 2,
+                badges: [{ id: 'b1', name: 'Pioneiro', icon: '🚀', description: 'Primeiro rolê' }],
+                favorites: ['loc1'],
+            }));
+            localStorage.setItem('dirole_onboarding_seen', 'true');
+            // Intentionally leave dirole_lgpd_consent unset to test CookieConsent banner too
+        });
+
+        await page.goto('/');
+        await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 20000 });
+
+        // 0. LGPD CookieConsent banner appears, Privacy link opens modal, and "Essenciais" works
+        await expect(page.locator('text=Privacidade & LGPD')).toBeVisible({ timeout: 5000 });
+        await page.getByRole('button', { name: /POLÍTICA DE PRIVACIDADE/i }).click();
+        await expect(page.locator('text=OUTFY BRASIL')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=PERFIL > AJUSTES > EXCLUIR MINHA CONTA PERMANENTEMENTE')).toBeVisible();
+        await page.getByRole('button', { name: /LI E CONCORDO/i }).click();
+        await page.getByRole('button', { name: /Essenciais/i }).click();
+        const savedConsent = await page.evaluate(() => localStorage.getItem('dirole_lgpd_consent'));
+        expect(savedConsent).toBe('essential');
+
+        // 1. Open ProfileModal -> Tab STATUS
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await expect(page.locator('text=Seu Progresso')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=Troféus Desbloqueados')).toBeVisible();
+
+        // 1a. Meus Amigos -> opens FriendsModal
+        await page.getByRole('button', { name: /Meus Amigos/i }).click();
+        await expect(page.getByRole('heading', { name: /Meus Amigos/i })).toBeVisible({ timeout: 5000 });
+        await page.locator('.fa-times').first().click();
+
+        // 1b. Explorar -> opens FriendsModal (search tab)
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.getByRole('button', { name: /Explorar/i }).click();
+        await expect(page.getByRole('heading', { name: /Explorar/i })).toBeVisible({ timeout: 5000 });
+        await page.locator('.fa-times').first().click();
+
+        // 1c. Meu Negócio -> opens OwnerListModal
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.getByRole('button', { name: /Meu Negócio/i }).click();
+        await expect(page.locator('text=Meus Negócios')).toBeVisible({ timeout: 5000 });
+        await page.getByRole('button', { name: 'Fechar meus negócios' }).click();
+
+        // 2. Tab PERFIL (Edit) -> Avatar picker + web file input + form fields
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.locator('button:has-text("Perfil")').click();
+        await expect(page.locator('input[placeholder="Seu Apelido"]')).toHaveValue('AnaQA');
+        await expect(page.locator('input[placeholder="Seu Nome"]')).toHaveValue('Ana Silva');
+        await page.getByRole('button', { name: '🦊' }).click();
+        await expect(page.locator('input[type="file"][accept="image/*"]')).toHaveCount(1);
+
+        // 3. Tab AJUSTES -> Privacidade, Meus Dados (JSON download), Zona de Perigo
+        await page.getByRole('button', { name: /Ajustes/i }).click();
+
+        // 3a. Privacidade modal
+        await page.getByRole('button', { name: /Privacidade/i }).first().click();
+        await expect(page.locator('text=LEI 13.709/18')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=SUPABASE')).toBeVisible();
+        await page.getByRole('button', { name: /LI E CONCORDO/i }).click();
+
+        // 3b. Meus Dados modal + real JSON export download
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.getByRole('button', { name: /Ajustes/i }).click();
+        await page.getByRole('button', { name: /Meus Dados/i }).click();
+        await expect(page.locator('text=Transparência LGPD')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=Essenciais')).toBeVisible();
+        const downloadPromise = page.waitForEvent('download');
+        await page.getByRole('button', { name: /Baixar Meus Dados/i }).click();
+        const download = await downloadPromise;
+        expect(download.suggestedFilename()).toMatch(/^dirole-meus-dados-.*\.json$/);
+        await page.getByRole('button', { name: 'Fechar meus dados' }).click();
+
+        // 3c. Delete account danger zone validation (stays disabled until "DELETAR")
+        await page.getByRole('button', { name: 'Abrir perfil' }).click();
+        await page.getByRole('button', { name: /Ajustes/i }).click();
+        await page.getByRole('button', { name: /Excluir minha conta permanentemente/i }).click();
+        await expect(page.locator('text=Zona de Perigo')).toBeVisible();
+        const confirmDeleteBtn = page.getByRole('button', { name: /Excluir Conta/i });
+        await expect(confirmDeleteBtn).toBeDisabled();
+        await page.locator('input[placeholder="DELETAR"]').fill('DELETAR');
+        await expect(confirmDeleteBtn).toBeEnabled();
+        await page.getByRole('button', { name: /Cancelar/i }).click();
+        await expect(page.locator('text=Zona de Perigo')).toBeHidden();
+
+        expect(pageErrors).toEqual([]);
+        expect(nativeDialogs).toEqual([]);
+    });
 });

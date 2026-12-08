@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
 import { signOut, deleteCurrentAccount } from '../services/authService';
 import { triggerHaptic, uploadAvatar, updateUserProfile } from '../services/mockService';
@@ -39,6 +39,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const [nickname, setNickname] = useState('');
     const [avatar, setAvatar] = useState(AVATARS[0]);
     const [isSaving, setIsSaving] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const blobUrlRef = useRef<string | null>(null);
 
     // Deletion State
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -53,6 +55,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const progressPercent = nextLevel && currentUser
         ? Math.min(100, Math.max(0, ((currentUser.xp - currentLevel.xp) / (nextLevel.xp - currentLevel.xp)) * 100))
         : 100;
+
+    useEffect(() => {
+        return () => {
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (!isOpen) {
@@ -104,7 +115,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         }
     };
 
+    const handleWebFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+        const url = URL.createObjectURL(file);
+        blobUrlRef.current = url;
+        setAvatar(url);
+        e.target.value = '';
+    };
+
     const pickFromGallery = async () => {
+        if (!(window as any).Capacitor?.isNativePlatform?.()) {
+            fileInputRef.current?.click();
+            return;
+        }
         try {
             const image = await Camera.getPhoto({
                 quality: 90,
@@ -249,6 +274,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </div>
 
                     <button
+                        type="button"
+                        aria-label="Fechar perfil"
                         onClick={() => { triggerHaptic(); onClose(); }}
                         className="w-10 h-10 flex items-center justify-center rounded-full bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition-all active:scale-90"
                     >
@@ -427,6 +454,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                                     </div>
                                                 </div>
                                                 <div className="flex gap-3 w-full">
+                                                    <input
+                                                        ref={fileInputRef}
+                                                        type="file"
+                                                        accept="image/*"
+                                                        onChange={handleWebFilePick}
+                                                        className="hidden"
+                                                    />
                                                     <button
                                                         type="button"
                                                         onClick={takePicture}
@@ -557,8 +591,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                         {!isGuest && (
                                             <div className="pt-4 flex justify-center">
                                                 <button
+                                                    type="button"
                                                     onClick={() => setShowDeleteConfirm(true)}
-                                                    className="text-red-900/40 hover:text-red-500 text-[10px] font-black uppercase tracking-widest transition-all"
+                                                    className="text-red-400/80 hover:text-red-400 text-[10px] font-black uppercase tracking-widest transition-all py-2 px-4 rounded-xl hover:bg-red-500/10"
                                                 >
                                                     Excluir minha conta permanentemente
                                                 </button>
