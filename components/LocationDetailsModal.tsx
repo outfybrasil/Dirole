@@ -859,7 +859,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 <div className="absolute bottom-0 left-0 right-0 p-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] bg-gradient-to-t from-[#0f0518] via-[#0f0518] to-transparent z-50">
                     <div className="flex flex-col gap-2">
                         {/* Row 1: Quick Actions (Icons Only / Brand Logos) */}
-                        <div className="grid grid-cols-4 gap-2">
+                        <div className="grid grid-cols-5 gap-2">
                             <a
                                 href={uberLink}
                                 target="_blank"
@@ -900,6 +900,17 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                 className="h-14 bg-[#FFDA00] border border-yellow-500/50 rounded-xl flex items-center justify-center active:scale-95 transition-all hover:bg-yellow-400 text-black group overflow-hidden"
                             >
                                 <span className="text-xl font-black tracking-tighter group-hover:scale-110 transition-transform">99</span>
+                            </a>
+                            <a
+                                href={`https://www.google.com/maps/dir/?api=1&destination=${location.latitude},${location.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Abrir rota no Google Maps para ${location.name}`}
+                                onClick={() => triggerHaptic()}
+                                className="h-14 bg-slate-800/80 backdrop-blur border border-white/10 rounded-xl flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all hover:bg-slate-800 text-white"
+                            >
+                                <i className="fas fa-directions text-lg text-emerald-400"></i>
+                                <span className="text-[8px] font-bold uppercase text-slate-400">Rota</span>
                             </a>
                             <button
                                 onClick={handleShare}
