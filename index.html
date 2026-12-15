@@ -70,10 +70,9 @@
       z-index: 0;
     }
 
-    /* Dark Tactical Map Theme */
+    /* Dark Tactical Map Theme (works reliably with free OSM tiles, no API key required) */
     .leaflet-tile-pane {
-      /* Removed conflicting invert filter since we use dark tiles already */
-      filter: brightness(0.8) contrast(1.2);
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
     }
 
     /* Otimização de Performance: Remover sombras pesadas e blur excessivo */

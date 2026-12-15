@@ -21,6 +21,7 @@ const DataPrivacyModal = React.lazy(() => import('../components/DataPrivacyModal
 const StoryCamera = React.lazy(() => import('../components/StoryCamera').then(module => ({ default: module.StoryCamera })));
 const OnboardingModal = React.lazy(() => import('../components/OnboardingModal').then(module => ({ default: module.OnboardingModal })));
 const OwnerListModal = React.lazy(() => import('../components/OwnerListModal'));
+const AdminPanelModal = React.lazy(() => import('../components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
 
 // Keep lightweight/critical components eager
 import { Confetti } from '../components/Confetti';
@@ -31,9 +32,11 @@ import UserAvatar from '../components/UserAvatar';
 import { SearchBar } from '../components/SearchBar';
 import { RateAppModal } from '../components/RateAppModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { MapPeekCard } from '../components/MapPeekCard';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getCachedNearbyRoles, getLocationById, getUserProfile, toggleFavorite, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
+import { getNearbyRoles, getCachedNearbyRoles, getLocationById, getUserProfile, toggleFavorite, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations, calculateDistance } from '../services/mockService';
+import { getActiveCouponLocationIds } from '../services/v2Service';
 import { registerDevicePushToken } from '../services/pushService';
 import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
 import { signOut } from '../services/authService';
@@ -94,6 +97,9 @@ export function MobileLayout({
     const [showOnboarding, setShowOnboarding] = useState(false);
     const [isRateModalOpen, setIsRateModalOpen] = useState(false);
     const [isOwnerListOpen, setIsOwnerListOpen] = useState(false);
+    const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+    const [peekLocation, setPeekLocation] = useState<Location | null>(null);
+    const [couponLocationIds, setCouponLocationIds] = useState<Set<string>>(new Set());
 
     // --- FRIENDS MODAL STATE ---
     const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
@@ -428,6 +434,8 @@ export function MobileLayout({
             if (!localStorage.getItem('dirole_onboarding_seen')) setShowOnboarding(true);
         }, preloadedUser ? 0 : 1200);
 
+        void getActiveCouponLocationIds().then(setCouponLocationIds);
+
         const handleOpenAdd = () => { triggerHaptic(); setIsAddModalOpen(true); };
         window.addEventListener('open-add-location', handleOpenAdd);
 
@@ -454,12 +462,24 @@ export function MobileLayout({
         if (filters.minVibe) res = res.filter(l => l.stats.avgVibe > 2.3);
         if (filters.lowCost) res = res.filter(l => l.stats.avgPrice > 0 && l.stats.avgPrice < 1.7);
         if (filters.onlyOpen) res = res.filter(l => l.isOpen);
+        if (filters.onlyFavorites && currentUser?.favorites) {
+            const favSet = new Set(currentUser.favorites);
+            res = res.filter(l => favSet.has(l.id));
+        }
+        if (filters.occasion) {
+            res = res.filter(l => l.occasions?.includes(filters.occasion!));
+        }
         if (filters.minCrowd) res = res.filter(l => l.stats.avgCrowd >= (filters.minCrowd || 0));
         if (filters.maxCrowd) res = res.filter(l => l.stats.avgCrowd <= (filters.maxCrowd || 5));
         if (filters.types.length > 0) res = res.filter(l => filters.types.includes(l.type));
         if (filters.maxDistance) res = res.filter(l => (l.distance || 0) <= filters.maxDistance * 1000);
         return res;
-    }, [filters, locations]);
+    }, [filters, locations, currentUser?.favorites]);
+
+    const showSearchAreaButton = useMemo(() => {
+        if (!currentMapCenter || !searchOrigin || isLoading) return false;
+        return calculateDistance(currentMapCenter.lat, currentMapCenter.lng, searchOrigin.lat, searchOrigin.lng) > 1200;
+    }, [currentMapCenter, searchOrigin, isLoading]);
 
     // --- UI HANDLERS ---
     const handleTextSearch = async (query: string) => {
@@ -796,6 +816,7 @@ export function MobileLayout({
                                             onOpenDetails={handleOpenDetails}
                                             isLoading={locations.length === 0 && isLoading}
                                             isSidebar={true}
+                                            couponLocationIds={couponLocationIds}
                                         />
                                     </Suspense>
                                 </div>
@@ -824,7 +845,14 @@ export function MobileLayout({
                                     gpsStatus={gpsStatus}
                                     mapCenter={mapTarget}
                                     onOpenDetails={handleOpenDetails}
+                                    onSelectPin={(loc) => setPeekLocation(loc)}
                                     onRegionChange={handleRegionChange}
+                                    showSearchAreaButton={showSearchAreaButton}
+                                    onSearchArea={() => {
+                                        if (currentMapCenter) {
+                                            void fetchData(currentMapCenter.lat, currentMapCenter.lng, currentMapBounds.current || undefined);
+                                        }
+                                    }}
                                     searchRadius={filters.maxDistance}
                                     searchOrigin={searchOrigin}
                                     theme={mapTheme}
@@ -862,6 +890,7 @@ export function MobileLayout({
                                     onToggleFavorite={handleToggleFavorite}
                                     onOpenDetails={handleOpenDetails}
                                     isLoading={locations.length === 0 && isLoading}
+                                    couponLocationIds={couponLocationIds}
                                 />
                             </Suspense>
                         </div>
@@ -904,6 +933,17 @@ export function MobileLayout({
             {/* OVERLAYS AT ROOT LEVEL (Proper stacking and positioning) */}
             {activeTab === 'map' && (
                 <>
+                    {/* MAP PEEK CARD (Quick preview when tapping a pin) */}
+                    {peekLocation && !showFilters && !isDetailsModalOpen && (
+                        <MapPeekCard
+                            location={peekLocation}
+                            hasCoupon={couponLocationIds.has(peekLocation.id)}
+                            onClose={() => setPeekLocation(null)}
+                            onOpenDetails={(loc) => { setPeekLocation(null); handleOpenDetails(loc); }}
+                            onCheckIn={(loc) => { setPeekLocation(null); handleCheckIn(loc); }}
+                        />
+                    )}
+
                     {/* MAP CONTROLS CLUSTER (Thumb-friendly bottom-right, above bottom nav) */}
                     {!showFilters && (
                         <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] right-4 z-[90] pointer-events-none flex flex-col gap-2.5 items-end">
@@ -997,7 +1037,8 @@ export function MobileLayout({
 
                 {isAddModalOpen && <AddLocationModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onSuccess={() => { if (searchOrigin) fetchData(searchOrigin.lat, searchOrigin.lng); }} userLat={userLocation?.lat || INITIAL_CENTER.lat} userLng={userLocation?.lng || INITIAL_CENTER.lng} currentUser={currentUser} />}
 
-                {isProfileModalOpen && <ProfileModal isOpen={isProfileModalOpen} currentUser={currentUser} onSave={(u) => { setCurrentUser(u); setIsProfileModalOpen(false); checkReviewRequest(); }} onClose={() => setIsProfileModalOpen(false)} onOpenPrivacy={() => { setIsProfileModalOpen(false); setIsPrivacyModalOpen(true); }} onOpenData={() => { setIsProfileModalOpen(false); setIsDataModalOpen(true); }} onOpenFriends={(tab) => { triggerHaptic(); setFriendsModalTab(tab); setFriendsModalView('default'); setIsProfileModalOpen(false); setIsFriendsModalOpen(true); }} onOpenOwnerList={() => { triggerHaptic(); setIsProfileModalOpen(false); setIsOwnerListOpen(true); }} onLogout={handleLogout} onShowToast={(message, type) => addToast({ title: type === 'error' ? 'Erro' : 'Sucesso', message, type: type as any })} />}
+                {isProfileModalOpen && <ProfileModal isOpen={isProfileModalOpen} currentUser={currentUser} onSave={(u) => { setCurrentUser(u); setIsProfileModalOpen(false); checkReviewRequest(); }} onClose={() => setIsProfileModalOpen(false)} onOpenPrivacy={() => { setIsProfileModalOpen(false); setIsPrivacyModalOpen(true); }} onOpenData={() => { setIsProfileModalOpen(false); setIsDataModalOpen(true); }} onOpenFriends={(tab) => { triggerHaptic(); setFriendsModalTab(tab); setFriendsModalView('default'); setIsProfileModalOpen(false); setIsFriendsModalOpen(true); }} onOpenOwnerList={() => { triggerHaptic(); setIsProfileModalOpen(false); setIsOwnerListOpen(true); }} onOpenAdmin={() => { triggerHaptic(); setIsProfileModalOpen(false); setIsAdminModalOpen(true); }} onLogout={handleLogout} onShowToast={(message, type) => addToast({ title: type === 'error' ? 'Erro' : 'Sucesso', message, type: type as any })} />}
+                {isAdminModalOpen && <AdminPanelModal isOpen={isAdminModalOpen} onClose={() => setIsAdminModalOpen(false)} onShowToast={(title, message, type) => addToast({ title, message, type })} />}
 
                 {isFriendsModalOpen && <FriendsModal isOpen={isFriendsModalOpen} onClose={() => { setIsFriendsModalOpen(false); setScannedUser(null); setFriendsModalView('default'); }} currentUser={currentUser} initialTab={friendsModalTab} initialView={friendsModalView} scannedUser={scannedUser} onLogout={handleLogout} onOpenScanner={() => { setIsFriendsModalOpen(false); setTimeout(() => setIsQRScannerOpen(true), 300); }} onShowToast={(title, message, type) => addToast({ title, message, type: type as any })} />}
 

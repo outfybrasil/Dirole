@@ -3,6 +3,7 @@
 import React from 'react';
 import { Filters } from '../types';
 import { MOOD_PRESETS, Mood } from '../constants';
+import { OCCASIONS } from '../services/v2Service';
 
 interface FilterBarProps {
   filters: Filters;
@@ -55,11 +56,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
       maxCrowd: undefined,
       types: [],
       maxDistance: 10,
-      onlyOpen: false
+      onlyOpen: false,
+      onlyFavorites: false,
+      occasion: undefined,
+      neighborhood: undefined,
     });
   };
 
-  const hasActiveFilters = activeMoodId !== null || filters.onlyOpen || filters.maxDistance !== 10;
+  const hasActiveFilters = activeMoodId !== null || filters.onlyOpen || Boolean(filters.onlyFavorites) || Boolean(filters.occasion) || filters.maxDistance !== 10;
 
   return (
     <div className="glass-panel z-20 shadow-[0_20px_50px_rgba(0,0,0,0.6)] rounded-b-[2.5rem] relative overflow-hidden border-t-0">
@@ -113,6 +117,20 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
             <span>Aberto Agora</span>
           </button>
 
+          {/* FAVORITES BUTTON */}
+          <button
+            type="button"
+            aria-pressed={Boolean(filters.onlyFavorites)}
+            onClick={() => onChange({ ...filters, onlyFavorites: !filters.onlyFavorites })}
+            className={`px-3.5 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider transition-all border flex items-center gap-2 shadow-lg ${filters.onlyFavorites
+              ? 'bg-pink-600 text-white border-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.3)] scale-105'
+              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+          >
+            <i className="fas fa-heart text-xs"></i>
+            <span>Favoritos</span>
+          </button>
+
           {MOOD_PRESETS.map(mood => {
             const isActive = activeMoodId === mood.id;
             return (
@@ -127,6 +145,30 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onSearc
                   }`}
               >
                 <span>{mood.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Occasions */}
+      <div className="px-5 pb-3 pt-1">
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] block mb-2">Ocasião</span>
+        <div className="flex flex-wrap gap-2">
+          {OCCASIONS.map((occ) => {
+            const active = filters.occasion === occ.id;
+            return (
+              <button
+                key={occ.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChange({ ...filters, occasion: active ? undefined : occ.id })}
+                className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition-all ${active
+                  ? 'bg-dirole-primary text-white border-dirole-primary'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+              >
+                {occ.label}
               </button>
             );
           })}

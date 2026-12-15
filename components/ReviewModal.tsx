@@ -1,7 +1,8 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Location, Review, User } from '../types';
-import { submitReview, triggerHaptic, calculateDistance } from '../services/mockService';
+import { submitReview, triggerHaptic, calculateDistance, uploadFile } from '../services/mockService';
+import { MUSIC_STYLES } from '../services/v2Service';
 import { showAlert, showConfirm } from '../services/dialogService';
 
 interface ReviewModalProps {
@@ -47,6 +48,11 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
   const [crowd, setCrowd] = useState(2);
   const [price, setPrice] = useState(2);
   const [vibe, setVibe] = useState(2);
+  const [queueLevel, setQueueLevel] = useState(0);
+  const [entryPrice, setEntryPrice] = useState(0);
+  const [musicStyle, setMusicStyle] = useState('');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [comment, setComment] = useState('');
   const [isOpenStatus, setIsOpenStatus] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -94,6 +100,15 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       return;
     }
 
+    let uploadedPhotoUrl: string | undefined;
+    if (photoFile) {
+      try {
+        uploadedPhotoUrl = await uploadFile(photoFile);
+      } catch (uploadErr) {
+        console.warn('[ReviewModal] Photo upload failed, continuing without photo:', uploadErr);
+      }
+    }
+
     const review: Review & { isOpen?: boolean } = {
       userId: currentUser?.id || '',
       userName: currentUser?.name || 'Anônimo',
@@ -103,6 +118,11 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       crowd,
       gender: 0,
       vibe,
+      queueLevel,
+      entryPrice,
+      musicStyle: musicStyle || undefined,
+      photoUrl: uploadedPhotoUrl,
+      gpsVerified: Boolean(userLocation && !isTooFar),
       comment,
       isOpen: isOpenStatus,
       createdAt: new Date()
@@ -123,6 +143,10 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       setPrice(2);
       setCrowd(2);
       setVibe(2);
+      setQueueLevel(0);
+      setEntryPrice(0);
+      setMusicStyle('');
+      setPhotoFile(null);
       setIsOpenStatus(true);
     } catch (error) {
       console.error(error);
@@ -265,6 +289,96 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
               className={`w-14 h-8 rounded-full transition-all relative ${isOpenStatus ? 'bg-green-500' : 'bg-white/10'}`}
             >
               <div className={`w-6 h-6 bg-white rounded-full shadow-lg absolute top-1 transition-all ${isOpenStatus ? 'left-7' : 'left-1'}`}></div>
+            </button>
+          </div>
+
+          {/* FILA NA PORTA */}
+          <div>
+            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
+              Fila na Porta (Opcional)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { val: 1, label: 'Sem fila', icon: '⚡' },
+                { val: 2, label: 'Média', icon: '⏳' },
+                { val: 3, label: 'Grande', icon: '🐢' },
+              ].map((opt) => (
+                <button
+                  key={opt.val}
+                  type="button"
+                  onClick={() => { triggerHaptic(); setQueueLevel(queueLevel === opt.val ? 0 : opt.val); }}
+                  className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${queueLevel === opt.val ? 'bg-dirole-primary text-white border-dirole-primary' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                >
+                  <span>{opt.icon}</span>
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ENTRADA / PORTARIA */}
+          <div>
+            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
+              Valor da Entrada / Couvert (Opcional)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { val: 1, label: '🎟️ Grátis' },
+                { val: 2, label: '💵 Até R$ 30' },
+                { val: 3, label: '💳 R$ 30–60' },
+                { val: 4, label: '💎 R$ 60+' },
+              ].map((opt) => (
+                <button
+                  key={opt.val}
+                  type="button"
+                  onClick={() => { triggerHaptic(); setEntryPrice(entryPrice === opt.val ? 0 : opt.val); }}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-all ${entryPrice === opt.val ? 'bg-dirole-secondary text-white border-dirole-secondary' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* MÚSICA TOCANDO AGORA */}
+          <div>
+            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
+              Música Tocando Agora (Opcional)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {MUSIC_STYLES.map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  onClick={() => { triggerHaptic(); setMusicStyle(musicStyle === style ? '' : style); }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${musicStyle === style ? 'bg-purple-600 text-white border-purple-400' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                >
+                  🎵 {style}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* FOTO OPCIONAL NO CHECK-IN */}
+          <div>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file && file.size <= 5 * 1024 * 1024) setPhotoFile(file);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              className="w-full py-3 rounded-2xl bg-white/5 border border-dashed border-white/20 text-xs font-bold text-slate-300 hover:bg-white/10 flex items-center justify-center gap-2"
+            >
+              <i className="fas fa-camera text-dirole-primary"></i>
+              {photoFile ? `Foto anexada: ${photoFile.name.slice(0, 24)}` : 'Anexar foto do rolê agora (Opcional)'}
             </button>
           </div>
 

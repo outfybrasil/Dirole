@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
-import { signOut, deleteCurrentAccount } from '../services/authService';
+import { signOut, deleteCurrentAccount, updateUserPassword } from '../services/authService';
 import { triggerHaptic, uploadAvatar, updateUserProfile, getBlockedUserProfiles, unblockUser } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
 import { LEVEL_THRESHOLDS } from '../constants';
@@ -17,6 +17,7 @@ interface ProfileModalProps {
     onOpenData?: () => void;
     onOpenFriends: (tab: 'my_friends' | 'requests' | 'search') => void;
     onOpenOwnerList?: () => void;
+    onOpenAdmin?: () => void;
     onLogout?: () => void;
     onShowToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 }
@@ -32,6 +33,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     onOpenData,
     onOpenFriends,
     onOpenOwnerList,
+    onOpenAdmin,
     onLogout,
     onShowToast
 }) => {
@@ -49,6 +51,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const [activeTab, setActiveTab] = useState<'stats' | 'edit' | 'settings'>('stats');
     const [blockedList, setBlockedList] = useState<Array<{ id: string; name: string; nickname?: string; avatar: string }>>([]);
     const [showBlocked, setShowBlocked] = useState(false);
+    const [showChangePassword, setShowChangePassword] = useState(false);
+    const [newPass, setNewPass] = useState('');
+    const [isUpdatingPass, setIsUpdatingPass] = useState(false);
 
     useEffect(() => {
         if (!isOpen || activeTab !== 'settings' || !currentUser || currentUser.id.startsWith('guest_')) return;
@@ -591,6 +596,78 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                                     </div>
                                                     <i className="fas fa-chevron-right text-slate-700 group-hover:text-white transition-colors"></i>
                                                 </button>
+                                            )}
+
+                                            {!isGuest && currentUser?.isAdmin && onOpenAdmin && (
+                                                <button
+                                                    type="button"
+                                                    onClick={onOpenAdmin}
+                                                    className="w-full flex items-center justify-between p-6 border-t border-white/5 hover:bg-purple-500/10 transition-all group"
+                                                >
+                                                    <div className="flex items-center gap-4">
+                                                        <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center text-purple-300">
+                                                            <i className="fas fa-user-shield"></i>
+                                                        </div>
+                                                        <div className="text-left">
+                                                            <p className="text-sm font-black text-purple-200 uppercase tracking-wider">Painel Admin</p>
+                                                            <p className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">Aprovar Donos • Boost • Moderação</p>
+                                                        </div>
+                                                    </div>
+                                                    <i className="fas fa-chevron-right text-purple-400"></i>
+                                                </button>
+                                            )}
+
+                                            {!isGuest && (
+                                                <div className="border-t border-white/5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowChangePassword((v) => !v)}
+                                                        className="w-full flex items-center justify-between p-6 hover:bg-white/5 transition-all group"
+                                                    >
+                                                        <div className="flex items-center gap-4">
+                                                            <div className="w-10 h-10 rounded-xl bg-indigo-400/10 flex items-center justify-center text-indigo-400">
+                                                                <i className="fas fa-key"></i>
+                                                            </div>
+                                                            <div className="text-left">
+                                                                <p className="text-sm font-black text-white uppercase tracking-wider">Alterar Senha</p>
+                                                                <p className="text-[10px] text-slate-500 font-bold uppercase mt-0.5">Segurança da conta</p>
+                                                            </div>
+                                                        </div>
+                                                        <i className={`fas fa-chevron-${showChangePassword ? 'up' : 'down'} text-slate-600`}></i>
+                                                    </button>
+                                                    {showChangePassword && (
+                                                        <div className="px-6 pb-5 flex gap-2">
+                                                            <input
+                                                                type="password"
+                                                                value={newPass}
+                                                                onChange={(e) => setNewPass(e.target.value)}
+                                                                placeholder="Nova senha (mín. 8 caracteres)"
+                                                                minLength={8}
+                                                                className="flex-1 bg-black/40 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                disabled={isUpdatingPass || newPass.length < 8}
+                                                                onClick={async () => {
+                                                                    setIsUpdatingPass(true);
+                                                                    try {
+                                                                        await updateUserPassword(newPass);
+                                                                        setNewPass('');
+                                                                        setShowChangePassword(false);
+                                                                        onShowToast?.('Senha atualizada com sucesso!', 'success');
+                                                                    } catch (err) {
+                                                                        onShowToast?.(err instanceof Error ? err.message : 'Erro ao alterar senha.', 'error');
+                                                                    } finally {
+                                                                        setIsUpdatingPass(false);
+                                                                    }
+                                                                }}
+                                                                className="px-4 py-2.5 rounded-xl bg-dirole-primary text-white text-xs font-black uppercase disabled:opacity-40"
+                                                            >
+                                                                Salvar
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
                                             )}
 
                                             {!isGuest && (

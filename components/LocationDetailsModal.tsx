@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Location, Review, LocationEvent, GalleryItem, Story } from '../types';
+import { Location, Review, LocationEvent, GalleryItem, Story, LocationCoupon } from '../types';
 import { Thermometer } from './Thermometer';
 import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails, deleteReview, deleteStory, createLocationEvent, deleteLocationEvent } from '../services/mockService';
+import { getCouponsForLocation, createLocationCoupon, deleteLocationCoupon, getLocationRsvpState, toggleLocationRsvp, replyToReview } from '../services/v2Service';
+import { shareLocationStoryCard, downloadTableQrPoster } from '../services/shareCardService';
+import { CouponVoucherModal } from './CouponVoucherModal';
 import { showAlert, showConfirm } from '../services/dialogService';
 import { StoryViewer } from './StoryViewer';
 import UserAvatar from './UserAvatar';
@@ -63,6 +66,18 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const [newEventDesc, setNewEventDesc] = useState('');
     const [isCreatingEvent, setIsCreatingEvent] = useState(false);
 
+    // Fase 1 v2.0 states: Coupons, RSVPs, Owner Reply
+    const [coupons, setCoupons] = useState<LocationCoupon[]>([]);
+    const [activeVoucher, setActiveVoucher] = useState<LocationCoupon | null>(null);
+    const [rsvpCount, setRsvpCount] = useState(0);
+    const [isGoingToday, setIsGoingToday] = useState(false);
+    const [newCouponTitle, setNewCouponTitle] = useState('');
+    const [newCouponDesc, setNewCouponDesc] = useState('');
+    const [newCouponHours, setNewCouponHours] = useState(6);
+    const [isCreatingCoupon, setIsCreatingCoupon] = useState(false);
+    const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
+    const [replyDraft, setReplyDraft] = useState('');
+
     const currentUser = getUserProfile();
     const isOwner = currentUser?.id === location?.ownerId;
 
@@ -108,13 +123,18 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 getReviewsForLocation(location.id),
                 getEventsForLocation(location),
                 getGalleryForLocation(location.id),
-                getStoriesByLocation(location.id)
-            ]).then(([revs, evts, pics, strs]) => {
+                getStoriesByLocation(location.id),
+                getCouponsForLocation(location.id),
+                getLocationRsvpState(location.id, currentUser?.id),
+            ]).then(([revs, evts, pics, strs, cpns, rsvp]) => {
                 if (cancelled) return;
                 setReviews(revs);
                 setEvents(evts);
                 setGallery(pics);
                 setStories(strs);
+                setCoupons(cpns);
+                setRsvpCount(rsvp.count);
+                setIsGoingToday(rsvp.isGoing);
 
                 // Check if user already voted
                 const user = getUserProfile();
@@ -333,6 +353,81 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                 </div>
             )}
 
+            {/* V2.0 SOCIAL + SAFETY + VIRAL ACTION BAR ("Eu vou hoje!", Volta Segura, Card Stories) */}
+            <div className="grid grid-cols-3 gap-2">
+                <button
+                    type="button"
+                    onClick={async () => {
+                        if (!currentUser || currentUser.id.startsWith('guest_')) {
+                            onShowToast?.('Login necessário', 'Entre com sua conta para confirmar presença hoje.', 'info');
+                            return;
+                        }
+                        triggerHaptic();
+                        const nextGoing = !isGoingToday;
+                        setIsGoingToday(nextGoing);
+                        setRsvpCount((c) => Math.max(0, c + (nextGoing ? 1 : -1)));
+                        const ok = await toggleLocationRsvp(location.id, currentUser.id, !nextGoing);
+                        if (!ok) {
+                            setIsGoingToday(!nextGoing);
+                            setRsvpCount((c) => Math.max(0, c + (nextGoing ? -1 : 1)));
+                        }
+                    }}
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] font-black flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${isGoingToday ? 'bg-dirole-primary text-white border-dirole-primary shadow-lg' : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'}`}
+                >
+                    <span>{isGoingToday ? '✅ Eu vou!' : '🙌 Eu vou hoje'}</span>
+                    <span className="text-[10px] font-bold opacity-80">{rsvpCount} {rsvpCount === 1 ? 'pessoa' : 'pessoas'}</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        triggerHaptic();
+                        const msg = `🛡️ Volta Segura Dirole: Estou indo/estou em ${location.name} (${location.address}). Mapa: https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
+                        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="py-2.5 px-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-black flex flex-col items-center justify-center gap-0.5 hover:bg-emerald-500/20 active:scale-95 transition-all"
+                >
+                    <span>🛡️ Volta Segura</span>
+                    <span className="text-[10px] font-bold opacity-80">Avisar amigo</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={async () => {
+                        triggerHaptic();
+                        const ok = await shareLocationStoryCard(location);
+                        if (ok) onShowToast?.('Card pronto! 📸', 'Compartilhe nos seus Stories!', 'success');
+                    }}
+                    className="py-2.5 px-2 rounded-xl bg-pink-500/10 border border-pink-500/25 text-pink-300 text-[11px] font-black flex flex-col items-center justify-center gap-0.5 hover:bg-pink-500/20 active:scale-95 transition-all"
+                >
+                    <span>📸 Stories</span>
+                    <span className="text-[10px] font-bold opacity-80">Gerar Card</span>
+                </button>
+            </div>
+
+            {/* ACTIVE FLASH COUPONS */}
+            {coupons.length > 0 && (
+                <div className="space-y-2">
+                    {coupons.map((cpn) => (
+                        <button
+                            key={cpn.id}
+                            type="button"
+                            onClick={() => { triggerHaptic(); setActiveVoucher(cpn); }}
+                            className="w-full text-left p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 to-teal-500/10 border border-emerald-400/40 flex items-center justify-between gap-3 hover:brightness-110 active:scale-[0.98] transition-all"
+                        >
+                            <div className="min-w-0">
+                                <span className="text-[10px] font-black text-emerald-300 uppercase tracking-wider block">🎟️ Cupom Relâmpago Ativo</span>
+                                <p className="text-sm font-black text-white truncate">{cpn.title}</p>
+                                {cpn.description && <p className="text-xs text-slate-300 truncate">{cpn.description}</p>}
+                            </div>
+                            <span className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-400 text-black text-[11px] font-black uppercase">
+                                Ver QR
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {/* OFFICIAL INFO SECTION */}
             {location.isOfficial && location.officialDescription && (
                 <div className="mt-2 p-4 rounded-xl bg-gradient-to-br from-slate-800 to-black border border-yellow-500/20 shadow-lg relative overflow-hidden group">
@@ -484,8 +579,13 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                             )}
                                         </div>
                                         <div>
-                                            <span className="text-sm font-bold text-white block leading-none">
+                                            <span className="text-sm font-bold text-white flex items-center gap-1.5 leading-none">
                                                 {review.userName || 'Anônimo'}
+                                                {review.gpsVerified && (
+                                                    <span className="text-[9px] font-black text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded-full" title="Avaliação feita dentro do local via GPS">
+                                                        📍 No local
+                                                    </span>
+                                                )}
                                             </span>
                                             <span className="text-[10px] text-slate-500">
                                                 {formatTime(review.createdAt)}
@@ -500,6 +600,54 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                 </div>
                                 {review.comment && review.comment.trim() !== "" && (
                                     <p className="text-sm text-slate-300 leading-relaxed italic break-words">"{review.comment}"</p>
+                                )}
+                                {review.photoUrl && (
+                                    <button type="button" onClick={() => setLightboxImage(review.photoUrl!)} className="mt-2 block w-28 h-20 rounded-xl overflow-hidden border border-white/10">
+                                        <img src={review.photoUrl} alt="Foto do check-in" className="w-full h-full object-cover" />
+                                    </button>
+                                )}
+                                {review.ownerReply && (
+                                    <div className="mt-2.5 p-2.5 rounded-xl bg-yellow-500/10 border border-yellow-500/25">
+                                        <span className="text-[10px] font-black text-yellow-400 uppercase block mb-0.5">👑 Resposta do Estabelecimento</span>
+                                        <p className="text-xs text-slate-200 break-words">{review.ownerReply}</p>
+                                    </div>
+                                )}
+                                {isOwner && review.id && !review.ownerReply && (
+                                    replyingReviewId === review.id ? (
+                                        <div className="mt-2 flex gap-2">
+                                            <input
+                                                type="text"
+                                                value={replyDraft}
+                                                onChange={(e) => setReplyDraft(e.target.value)}
+                                                placeholder="Responder ao cliente..."
+                                                className="flex-1 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    if (!replyDraft.trim()) return;
+                                                    const ok = await replyToReview(review.id!, replyDraft);
+                                                    if (ok) {
+                                                        setReviews((prev) => prev.map((r) => r.id === review.id ? { ...r, ownerReply: replyDraft.trim() } : r));
+                                                        setReplyingReviewId(null);
+                                                        setReplyDraft('');
+                                                        onShowToast?.('Resposta enviada!', 'Sua resposta oficial já está visível.', 'success');
+                                                    }
+                                                }}
+                                                className="px-3 py-1.5 rounded-lg bg-yellow-500 text-black text-xs font-black"
+                                            >
+                                                Enviar
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setReplyingReviewId(review.id!); setReplyDraft(''); }}
+                                            className="mt-2 text-[11px] font-bold text-yellow-400 hover:underline"
+                                        >
+                                            Responder como proprietário
+                                        </button>
+                                    )
                                 )}
                             </div>
                         );})
@@ -901,6 +1049,98 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     {isCreatingEvent ? 'Publicando...' : 'Publicar Evento'}
                 </button>
             </div>
+
+            {/* Owner Flash Coupons & Table QR Poster */}
+            <div className="bg-emerald-500/[0.06] border border-emerald-500/25 rounded-2xl p-5 space-y-3">
+                <h4 className="text-xs font-black text-emerald-300 uppercase tracking-widest flex items-center gap-2">
+                    <i className="fas fa-ticket-alt"></i>
+                    Cupom Relâmpago (QR Code)
+                </h4>
+                <input
+                    type="text"
+                    value={newCouponTitle}
+                    onChange={(e) => setNewCouponTitle(e.target.value)}
+                    placeholder="Ex: Chopp em Dobro até 22h"
+                    className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-sm text-white placeholder-slate-500"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                    <input
+                        type="text"
+                        value={newCouponDesc}
+                        onChange={(e) => setNewCouponDesc(e.target.value)}
+                        placeholder="Regra (ex: Mostre ao garçom)"
+                        className="bg-black/30 border border-white/10 rounded-xl p-3 text-xs text-white placeholder-slate-500"
+                    />
+                    <select
+                        value={newCouponHours}
+                        onChange={(e) => setNewCouponHours(Number(e.target.value))}
+                        className="bg-black/30 border border-white/10 rounded-xl p-3 text-xs text-white"
+                    >
+                        <option value={3}>Válido por 3h</option>
+                        <option value={6}>Válido por 6h</option>
+                        <option value={12}>Válido por 12h</option>
+                        <option value={24}>Válido por 24h</option>
+                    </select>
+                </div>
+                <button
+                    type="button"
+                    disabled={isCreatingCoupon || !newCouponTitle.trim() || !currentUser}
+                    onClick={async () => {
+                        if (!currentUser) return;
+                        setIsCreatingCoupon(true);
+                        try {
+                            const created = await createLocationCoupon(location.id, currentUser.id, {
+                                title: newCouponTitle,
+                                description: newCouponDesc,
+                                hoursValid: newCouponHours,
+                            });
+                            if (created) {
+                                setCoupons((prev) => [created, ...prev]);
+                                setNewCouponTitle('');
+                                setNewCouponDesc('');
+                                onShowToast?.('Cupom publicado! 🎟️', 'Já aparece em destaque para os usuários.', 'success');
+                            }
+                        } finally {
+                            setIsCreatingCoupon(false);
+                        }
+                    }}
+                    className="w-full bg-emerald-500 text-black font-black uppercase tracking-widest py-3 rounded-xl text-xs disabled:opacity-40"
+                >
+                    {isCreatingCoupon ? 'Criando...' : 'Ativar Cupom Relâmpago'}
+                </button>
+
+                {coupons.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-white/10">
+                        {coupons.map((c) => (
+                            <div key={c.id} className="flex items-center justify-between bg-black/30 rounded-xl px-3 py-2 text-xs">
+                                <span className="text-white font-bold truncate">{c.title} ({c.code})</span>
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        const ok = await deleteLocationCoupon(c.id);
+                                        if (ok) setCoupons((prev) => prev.filter((x) => x.id !== c.id));
+                                    }}
+                                    className="text-red-400 hover:text-red-300 px-2"
+                                >
+                                    <i className="fas fa-trash-alt"></i>
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                <button
+                    type="button"
+                    onClick={async () => {
+                        triggerHaptic();
+                        const ok = await downloadTableQrPoster(location);
+                        if (ok) onShowToast?.('Plaquinha gerada! 🖨️', 'PNG pronto para imprimir nas mesas/balcão.', 'success');
+                    }}
+                    className="w-full py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
+                >
+                    <i className="fas fa-qrcode"></i> Baixar Plaquinha QR de Mesa (PNG)
+                </button>
+            </div>
         </div>
     );
 
@@ -1122,6 +1362,16 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                 }
                             }
                         }}
+                    />,
+                    document.body
+                )}
+
+                {/* Coupon QR Voucher Modal */}
+                {activeVoucher && createPortal(
+                    <CouponVoucherModal
+                        coupon={activeVoucher}
+                        locationName={location.name}
+                        onClose={() => setActiveVoucher(null)}
                     />,
                     document.body
                 )}

@@ -1,5 +1,6 @@
 import { supabase, SUPABASE_AVATARS_BUCKET } from './supabaseClient';
 import { showAlert } from './dialogService';
+import { submitReviewV2 } from './v2Service';
 import { Location, LocationType, Review, User, FriendUser, FriendshipStatus, Badge, Invite, LocationEvent, GalleryItem, Report, Route, MapBounds, ActivityFeedItem } from '../types';
 import { DEFAULT_LOCATION_IMAGES } from '../constants';
 
@@ -38,6 +39,9 @@ const mapProfileRowToUser = (row: any): User => ({
     gender: row.gender || 'Outro',
     badges: safeJsonParse<Badge[]>(row.badges, []),
     favorites: safeJsonParse<string[]>(row.favorites, []),
+    isAdmin: Boolean(row.is_admin),
+    weekendStreak: Number(row.weekend_streak) || 0,
+    preferences: Array.isArray(row.preferences) ? row.preferences : undefined,
 });
 
 const determineOpenStatus = (type: LocationType): { isOpen: boolean; hours: string } => {
@@ -84,12 +88,21 @@ const mapLocationRow = (doc: any, userLat?: number, userLng?: number): Location 
         verified: Boolean(doc.verified),
         votesForVerification: doc.votes_for_verification ?? 0,
         isOfficial: Boolean(doc.is_official),
+        isPro: Boolean(doc.is_pro),
+        featuredUntil: doc.featured_until ? new Date(doc.featured_until) : undefined,
         ownerId: doc.owner_id || undefined,
         officialDescription: doc.official_description || undefined,
         instagram: doc.instagram || undefined,
         whatsapp: doc.whatsapp || undefined,
+        ticketUrl: doc.ticket_url || undefined,
+        avgDrinkPrice: doc.avg_drink_price || undefined,
+        occasions: Array.isArray(doc.occasions) ? doc.occasions : undefined,
+        musicStyles: Array.isArray(doc.music_styles) ? doc.music_styles : undefined,
+        neighborhood: doc.neighborhood || undefined,
         isOpen: typeof doc.is_open === 'boolean' ? doc.is_open : defaultOpen,
         openingHours: hours,
+        openingHoursJson: doc.opening_hours_json || undefined,
+        king: parsedStats.king || undefined,
         distance:
             userLat !== undefined && userLng !== undefined
                 ? calculateDistance(userLat, userLng, lat, lng)
@@ -99,6 +112,9 @@ const mapLocationRow = (doc: any, userLat?: number, userLng?: number): Location 
             avgCrowd: parsedStats.avgCrowd || 0,
             avgGender: parsedStats.avgGender || 0,
             avgVibe: parsedStats.avgVibe || 0,
+            avgQueue: parsedStats.avgQueue || 0,
+            avgEntry: parsedStats.avgEntry || 0,
+            topMusic: parsedStats.topMusic || undefined,
             reviewCount: parsedStats.reviewCount || 0,
             lastUpdated: parsedStats.lastUpdated ? new Date(parsedStats.lastUpdated) : new Date(),
         },
@@ -1226,6 +1242,11 @@ export const updateLocationDetails = async (locationId: string, updates: Partial
         if (updates.whatsapp !== undefined) payload.whatsapp = updates.whatsapp;
         if (updates.isOpen !== undefined) payload.is_open = updates.isOpen;
         if (updates.imageUrl !== undefined) payload.image_url = updates.imageUrl;
+        if (updates.ticketUrl !== undefined) payload.ticket_url = updates.ticketUrl;
+        if (updates.avgDrinkPrice !== undefined) payload.avg_drink_price = updates.avgDrinkPrice;
+        if (updates.openingHoursJson !== undefined) payload.opening_hours_json = updates.openingHoursJson;
+        if (updates.occasions !== undefined) payload.occasions = updates.occasions;
+        if (updates.neighborhood !== undefined) payload.neighborhood = updates.neighborhood;
 
         const { error } = await supabase.from('locations').update(payload).eq('id', locationId);
         if (error) throw error;
@@ -1268,6 +1289,13 @@ export const getReviewsForLocation = async (locationId: string): Promise<Review[
                 gender: r.gender,
                 vibe: r.vibe,
                 comment: r.comment || '',
+                queueLevel: Number(r.queue_level) || 0,
+                entryPrice: Number(r.entry_price) || 0,
+                musicStyle: r.music_style || undefined,
+                photoUrl: r.photo_url || undefined,
+                gpsVerified: Boolean(r.gps_verified),
+                ownerReply: r.owner_reply || undefined,
+                ownerReplyAt: r.owner_reply_at ? new Date(r.owner_reply_at) : undefined,
                 createdAt: new Date(r.created_at),
             }));
     } catch (e: any) {
@@ -1321,16 +1349,8 @@ export const submitReview = async (
             }
         }
 
-        const { data, error } = await supabase.rpc('submit_review', {
-            p_location_id: finalLocationId,
-            p_price: review.price,
-            p_crowd: review.crowd,
-            p_gender: review.gender,
-            p_vibe: review.vibe,
-            p_comment: review.comment || '',
-        });
-        if (error) throw error;
-        if (!data) {
+        const submitted = await submitReviewV2({ ...review, locationId: finalLocationId });
+        if (!submitted) {
             void showAlert('Você já avaliou este local recentemente.', { title: 'Avaliação recente' });
             return false;
         }

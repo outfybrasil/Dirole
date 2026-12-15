@@ -26,6 +26,9 @@ export interface User {
   level: number;
   badges: Badge[];
   favorites: string[];
+  isAdmin?: boolean;
+  weekendStreak?: number;
+  preferences?: string[];
 }
 
 export interface Block {
@@ -78,7 +81,25 @@ export interface Review {
   gender: number;
   vibe: number;
   comment?: string;
+  queueLevel?: number; // 0=unknown, 1=Sem fila, 2=Média, 3=Grande
+  entryPrice?: number; // 0=unknown, 1=Grátis, 2=Até R$30, 3=R$30-60, 4=R$60+
+  musicStyle?: string;
+  photoUrl?: string;
+  gpsVerified?: boolean;
+  ownerReply?: string;
+  ownerReplyAt?: Date;
   createdAt: Date;
+}
+
+export interface LocationCoupon {
+  id: string;
+  locationId: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  code: string;
+  expiresAt: Date;
+  active: boolean;
 }
 
 export interface LocationEvent {
@@ -111,13 +132,21 @@ export interface Location {
   votesForVerification: number;
 
   isOfficial?: boolean;
+  isPro?: boolean;
+  featuredUntil?: Date;
   ownerId?: string;
   officialDescription?: string;
   instagram?: string;
   whatsapp?: string;
+  ticketUrl?: string;
+  avgDrinkPrice?: string;
+  occasions?: string[];
+  musicStyles?: string[];
+  neighborhood?: string;
 
   isOpen: boolean; // Novo campo
   openingHours?: string; // Novo campo opcional
+  openingHoursJson?: Record<string, { open: string; close: string; closed?: boolean }>;
 
   king?: {
     userId: string;
@@ -131,6 +160,9 @@ export interface Location {
     avgCrowd: number;
     avgGender: number;
     avgVibe: number;
+    avgQueue?: number;
+    avgEntry?: number;
+    topMusic?: string;
     lastUpdated: Date;
     reviewCount: number;
   };
@@ -146,6 +178,9 @@ export interface Filters {
   types: LocationType[];
   maxDistance: number;
   onlyOpen: boolean;
+  onlyFavorites?: boolean;
+  occasion?: string;
+  neighborhood?: string;
 }
 
 export interface ActivityFeedItem {
@@ -216,6 +251,7 @@ export interface Story {
   locationId: string;
   locationName: string;
   photoUrl: string; // Supabase Storage URL
+  caption?: string;
   createdAt: Date;
   expiresAt: Date; // createdAt + 6h
   viewedBy: string[]; // Array of user IDs who viewed this story
