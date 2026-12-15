@@ -160,19 +160,36 @@ jobs:
           if "com.getcapacitor.**" not in existing_pg:
               pg.write_text(existing_pg + "\n" + capacitor_rules.strip() + "\n", encoding="utf-8")
 
-          # 3. Remove deprecated Android 15+ edge-to-edge XML style attributes & enforce dark NoActionBar window
-          for style_file in Path("android/app/src/main/res").rglob("styles.xml"):
-              stxt = style_file.read_text(encoding="utf-8")
-              stxt = re.sub(r'\s*<item name="android:(statusBarColor|navigationBarColor|windowLayoutInDisplayCutoutMode)">[^<]*</item>', '', stxt)
-              if 'android:windowBackground' not in stxt:
-                  stxt = stxt.replace(
-                      '</style>',
-                      '        <item name="android:windowBackground">#0f0518</item>\n        <item name="windowActionBar">false</item>\n        <item name="windowNoTitle">true</item>\n    </style>',
-                      1
-                  )
-              style_file.write_text(stxt, encoding="utf-8")
+          # 3. Replace styles.xml with clean dark NoActionBar & SplashScreen theme (eliminates white top bar / default splash bleed)
+          styles_path = Path("android/app/src/main/res/values/styles.xml")
+          styles_path.parent.mkdir(parents=True, exist_ok=True)
+          styles_path.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+                  <item name="colorPrimary">#0f0518</item>
+                  <item name="colorPrimaryDark">#0f0518</item>
+                  <item name="colorAccent">#8b5cf6</item>
+                  <item name="android:windowBackground">#0f0518</item>
+                  <item name="windowActionBar">false</item>
+                  <item name="windowNoTitle">true</item>
+              </style>
 
-          # 4. Enable modern androidx.activity.EdgeToEdge with dark transparent system bars & hide ActionBar
+              <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
+                  <item name="windowActionBar">false</item>
+                  <item name="windowNoTitle">true</item>
+                  <item name="android:windowBackground">#0f0518</item>
+                  <item name="android:background">@null</item>
+              </style>
+
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="windowSplashScreenBackground">#0f0518</item>
+                  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+                  <item name="android:windowBackground">#0f0518</item>
+              </style>
+          </resources>
+          """, encoding="utf-8")
+
+          # 4. Enable modern androidx.activity.EdgeToEdge with dark transparent system bars & dark decor background
           for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
               mtxt = ma.read_text(encoding="utf-8")
               if "EdgeToEdge.enable(" not in mtxt:
@@ -182,7 +199,7 @@ jobs:
                   )
                   mtxt = re.sub(
                       r"(public class MainActivity extends BridgeActivity\s*\{)",
-                      r"\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        EdgeToEdge.enable(\n            this,\n            SystemBarStyle.dark(Color.TRANSPARENT),\n            SystemBarStyle.dark(Color.TRANSPARENT)\n        );\n        super.onCreate(savedInstanceState);\n        if (getSupportActionBar() != null) {\n            getSupportActionBar().hide();\n        }\n    }\n",
+                      r"\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        EdgeToEdge.enable(\n            this,\n            SystemBarStyle.dark(Color.TRANSPARENT),\n            SystemBarStyle.dark(Color.TRANSPARENT)\n        );\n        super.onCreate(savedInstanceState);\n        getWindow().getDecorView().setBackgroundColor(Color.parseColor(\"#0f0518\"));\n        if (getSupportActionBar() != null) {\n            getSupportActionBar().hide();\n        }\n    }\n",
                       mtxt,
                       count=1
                   )
