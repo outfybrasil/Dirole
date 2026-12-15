@@ -1710,3 +1710,191 @@ export const cleanupExpiredStories = async (): Promise<number> => {
         return 0;
     }
 };
+
+
+// --- SPRINT 5: PRODUCT CRUD & SOCIAL MANAGEMENT ---
+
+export const getLocationById = async (
+    locationId: string,
+    userLat?: number,
+    userLng?: number
+): Promise<Location | null> => {
+    if (!locationId || locationId.startsWith('temp_')) return null;
+    try {
+        const { data, error } = await supabase
+            .from('locations')
+            .select('*')
+            .eq('id', locationId)
+            .maybeSingle();
+        if (error || !data) return null;
+        return mapLocationRow(data, userLat, userLng);
+    } catch (e: unknown) {
+        console.error('[Supabase] getLocationById failed:', e);
+        return null;
+    }
+};
+
+export const deleteReview = async (reviewId: string): Promise<boolean> => {
+    if (!reviewId) return false;
+    try {
+        const { data, error } = await supabase.rpc('delete_own_review', {
+            p_review_id: reviewId,
+        });
+        if (error) throw error;
+        return Boolean(data);
+    } catch (e: unknown) {
+        console.error('[Supabase] deleteReview failed:', e);
+        return false;
+    }
+};
+
+export const deleteStory = async (storyId: string): Promise<boolean> => {
+    if (!storyId) return false;
+    try {
+        const { error } = await supabase.from('stories').delete().eq('id', storyId);
+        if (error) throw error;
+        return true;
+    } catch (e: unknown) {
+        console.error('[Supabase] deleteStory failed:', e);
+        return false;
+    }
+};
+
+export const deleteGalleryPhoto = async (photoId: string): Promise<boolean> => {
+    if (!photoId) return false;
+    try {
+        const { error } = await supabase.from('gallery_photos').delete().eq('id', photoId);
+        if (error) throw error;
+        return true;
+    } catch (e: unknown) {
+        console.error('[Supabase] deleteGalleryPhoto failed:', e);
+        return false;
+    }
+};
+
+export const unblockUser = async (blockerId: string, blockedId: string): Promise<boolean> => {
+    if (!blockerId || !blockedId || blockerId.startsWith('guest_')) return false;
+    try {
+        const { error } = await supabase
+            .from('blocked_users')
+            .delete()
+            .eq('blocker_id', blockerId)
+            .eq('blocked_id', blockedId);
+        if (error) throw error;
+        return true;
+    } catch (e: unknown) {
+        console.error('[Supabase] unblockUser failed:', e);
+        return false;
+    }
+};
+
+export const getBlockedUserProfiles = async (
+    blockerId: string
+): Promise<Array<{ id: string; name: string; nickname?: string; avatar: string }>> => {
+    if (!blockerId || blockerId.startsWith('guest_')) return [];
+    try {
+        const blockedIds = await getBlockedUsers(blockerId);
+        if (blockedIds.length === 0) return [];
+        const { data, error } = await supabase
+            .from('profiles')
+            .select('id, name, nickname, avatar')
+            .in('id', blockedIds);
+        if (error || !data) return [];
+        return data.map((row) => ({
+            id: row.id,
+            name: row.name || 'Usuário',
+            nickname: row.nickname || undefined,
+            avatar: row.avatar || '😎',
+        }));
+    } catch (e: unknown) {
+        console.error('[Supabase] getBlockedUserProfiles failed:', e);
+        return [];
+    }
+};
+
+export const removeFriend = async (friendshipId: string): Promise<boolean> => {
+    if (!friendshipId) return false;
+    try {
+        const { error } = await supabase
+            .from('friendships')
+            .delete()
+            .eq('id', friendshipId);
+        if (error) throw error;
+        return true;
+    } catch (e: unknown) {
+        console.error('[Supabase] removeFriend failed:', e);
+        return false;
+    }
+};
+
+export const createLocationEvent = async (
+    locationId: string,
+    event: { title: string; date: string; category: string; description?: string }
+): Promise<LocationEvent | null> => {
+    if (!locationId || locationId.startsWith('temp_')) return null;
+    try {
+        const { data, error } = await supabase
+            .from('location_events')
+            .insert({
+                location_id: locationId,
+                title: event.title.trim(),
+                date: new Date(event.date).toISOString(),
+                category: event.category || 'Show',
+                description: (event.description || '').trim(),
+            })
+            .select('*')
+            .single();
+        if (error || !data) throw error;
+        return {
+            id: data.id,
+            title: data.title,
+            date: new Date(data.date),
+            category: data.category || 'Show',
+            description: data.description || '',
+            imageUrl: data.image_url || undefined,
+        };
+    } catch (e: unknown) {
+        console.error('[Supabase] createLocationEvent failed:', e);
+        return null;
+    }
+};
+
+export const deleteLocationEvent = async (eventId: string): Promise<boolean> => {
+    if (!eventId) return false;
+    try {
+        const { error } = await supabase
+            .from('location_events')
+            .delete()
+            .eq('id', eventId);
+        if (error) throw error;
+        return true;
+    } catch (e: unknown) {
+        console.error('[Supabase] deleteLocationEvent failed:', e);
+        return false;
+    }
+};
+
+export const getPendingBusinessClaims = async (
+    userId: string
+): Promise<Array<{ id: string; locationId: string; status: string; createdAt: Date; description?: string }>> => {
+    if (!userId || userId.startsWith('guest_')) return [];
+    try {
+        const { data, error } = await supabase
+            .from('business_claims')
+            .select('id, location_id, status, created_at, description')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(20);
+        if (error || !data) return [];
+        return data.map((row) => ({
+            id: row.id,
+            locationId: row.location_id,
+            status: row.status || 'pending',
+            createdAt: new Date(row.created_at),
+            description: row.description || undefined,
+        }));
+    } catch (e: unknown) {
+        console.error('[Supabase] getPendingBusinessClaims failed:', e);
+        return [];
+    }
+};

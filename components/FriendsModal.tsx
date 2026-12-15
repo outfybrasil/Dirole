@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { User, FriendUser, FriendshipStatus } from '../types';
-import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, triggerHaptic, getSuggestedUsers, submitReport } from '../services/mockService';
+import { getFriends, searchUsers, sendFriendRequest, respondToFriendRequest, removeFriend, triggerHaptic, getSuggestedUsers, submitReport } from '../services/mockService';
 import { showAlert, showConfirm } from '../services/dialogService';
 import UserAvatar from './UserAvatar';
 
@@ -254,9 +254,23 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                                 </button>
                             )}
                             {user.friendshipStatus === FriendshipStatus.PENDING_SENT && (
-                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter bg-white/5 px-2 py-1 rounded-md">
-                                    Solicitado
-                                </span>
+                                <button
+                                    type="button"
+                                    onClick={async (e) => {
+                                        e.stopPropagation();
+                                        if (!user.friendshipId) return;
+                                        triggerHaptic();
+                                        const ok = await removeFriend(user.friendshipId);
+                                        if (ok) {
+                                            setSearchResults(prev => prev.map(u => u.id === user.id ? { ...u, friendshipStatus: FriendshipStatus.NONE, friendshipId: undefined } : u));
+                                            onShowToast?.('Solicitação cancelada', 'Pedido de amizade removido.', 'info');
+                                        }
+                                    }}
+                                    className="text-[10px] font-bold text-slate-400 hover:text-red-400 uppercase tracking-tighter bg-white/5 px-2.5 py-1.5 rounded-md transition-colors"
+                                    title="Cancelar solicitação"
+                                >
+                                    Cancelar
+                                </button>
                             )}
                             {user.friendshipStatus === FriendshipStatus.PENDING_RECEIVED && (
                                 <button
@@ -275,9 +289,25 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
                     )}
 
                     {/* AMIGOS / REQUESTS: Botões Standard */}
-                    {type === 'friend' && (
-                        <button className="text-slate-500 text-xs hover:text-white p-2">
-                            <i className="fas fa-chevron-right"></i>
+                    {type === 'friend' && user.friendshipId && (
+                        <button
+                            type="button"
+                            aria-label={`Remover ${user.name} dos amigos`}
+                            onClick={async (e) => {
+                                e.stopPropagation();
+                                if (await showConfirm(`Remover ${user.name} da sua lista de amigos?`, { title: 'Desfazer amizade', confirmLabel: 'Remover', variant: 'danger' })) {
+                                    triggerHaptic();
+                                    const ok = await removeFriend(user.friendshipId!);
+                                    if (ok) {
+                                        setFriends(prev => prev.filter(f => f.id !== user.id));
+                                        onShowToast?.('Amizade removida', `${user.name} foi removido da sua lista.`, 'info');
+                                    }
+                                }
+                            }}
+                            className="text-slate-500 text-xs hover:text-red-400 p-2 transition-colors"
+                            title="Remover amigo"
+                        >
+                            <i className="fas fa-user-minus"></i>
                         </button>
                     )}
 

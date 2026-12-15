@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
 import { signOut, deleteCurrentAccount } from '../services/authService';
-import { triggerHaptic, uploadAvatar, updateUserProfile } from '../services/mockService';
+import { triggerHaptic, uploadAvatar, updateUserProfile, getBlockedUserProfiles, unblockUser } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
 import { LEVEL_THRESHOLDS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -47,6 +47,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
     const [activeTab, setActiveTab] = useState<'stats' | 'edit' | 'settings'>('stats');
+    const [blockedList, setBlockedList] = useState<Array<{ id: string; name: string; nickname?: string; avatar: string }>>([]);
+    const [showBlocked, setShowBlocked] = useState(false);
+
+    useEffect(() => {
+        if (!isOpen || activeTab !== 'settings' || !currentUser || currentUser.id.startsWith('guest_')) return;
+        let active = true;
+        void getBlockedUserProfiles(currentUser.id).then((list) => {
+            if (active) setBlockedList(list);
+        });
+        return () => { active = false; };
+    }, [isOpen, activeTab, currentUser]);
 
     const isGuest = currentUser?.id.startsWith('guest_');
 
@@ -580,6 +591,57 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                                     </div>
                                                     <i className="fas fa-chevron-right text-slate-700 group-hover:text-white transition-colors"></i>
                                                 </button>
+                                            )}
+
+                                            {!isGuest && (
+                                                <div className="border-t border-white/5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowBlocked((v) => !v)}
+                                                        className="w-full flex items-center justify-between p-6 hover:bg-white/5 transition-all group"
+                                                    >
+                                                        <div className="flex items-center gap-4">
+                                                            <div className="w-10 h-10 rounded-xl bg-red-400/10 flex items-center justify-center text-red-400">
+                                                                <i className="fas fa-user-slash"></i>
+                                                            </div>
+                                                            <div className="text-left">
+                                                                <p className="text-sm font-black text-white uppercase tracking-wider">Bloqueados ({blockedList.length})</p>
+                                                                <p className="text-[10px] text-slate-500 font-bold uppercase mt-0.5">Gerenciar bloqueios</p>
+                                                            </div>
+                                                        </div>
+                                                        <i className={`fas fa-chevron-${showBlocked ? 'up' : 'down'} text-slate-600 group-hover:text-white transition-colors`}></i>
+                                                    </button>
+                                                    {showBlocked && (
+                                                        <div className="px-6 pb-5 space-y-2">
+                                                            {blockedList.length === 0 ? (
+                                                                <p className="text-xs text-slate-500 text-center py-3">Nenhum usuário bloqueado.</p>
+                                                            ) : (
+                                                                blockedList.map((u) => (
+                                                                    <div key={u.id} className="flex items-center justify-between bg-black/30 rounded-xl p-3 border border-white/5">
+                                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                                            <UserAvatar avatar={u.avatar} size="xs" className="shrink-0" />
+                                                                            <span className="text-xs font-bold text-white truncate">{u.nickname || u.name}</span>
+                                                                        </div>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                if (!currentUser) return;
+                                                                                const ok = await unblockUser(currentUser.id, u.id);
+                                                                                if (ok) {
+                                                                                    setBlockedList((prev) => prev.filter((b) => b.id !== u.id));
+                                                                                    onShowToast?.(`${u.nickname || u.name} desbloqueado.`, 'success');
+                                                                                }
+                                                                            }}
+                                                                            className="text-[10px] font-black uppercase text-dirole-primary hover:text-white px-3 py-1.5 rounded-lg bg-dirole-primary/10 transition-colors shrink-0"
+                                                                        >
+                                                                            Desbloquear
+                                                                        </button>
+                                                                    </div>
+                                                                ))
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
                                             )}
 
                                             <div className="p-6 border-t border-white/5 bg-black/20">

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { getRecentActivity } from '../services/mockService';
+import React, { useEffect, useState, useCallback } from 'react';
+import { getRecentActivity, supabase } from '../services/mockService';
 import UserAvatar from './UserAvatar';
 
 interface LiveActivityItem {
@@ -25,35 +25,38 @@ export const ActivityFeed: React.FC = () => {
     const [isLoading, setIsLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
 
-    const loadActivity = () => {
-        setIsLoading(true);
+    const loadActivity = useCallback(async (silent = false) => {
+        if (!silent) setIsLoading(true);
         setHasError(false);
-        return getRecentActivity(20)
-            .then((data) => {
-                setItems(data);
-            })
-            .catch(() => {
-                setHasError(true);
-            })
-            .finally(() => {
-                setIsLoading(false);
-            });
-    };
+        try {
+            const data = await getRecentActivity(20);
+            setItems(data);
+        } catch {
+            if (!silent) setHasError(true);
+        } finally {
+            if (!silent) setIsLoading(false);
+        }
+    }, []);
 
     useEffect(() => {
-        let active = true;
-        getRecentActivity(20)
-            .then((data) => {
-                if (active) setItems(data);
-            })
-            .catch(() => {
-                if (active) setHasError(true);
-            })
-            .finally(() => {
-                if (active) setIsLoading(false);
-            });
-        return () => { active = false; };
-    }, []);
+        void loadActivity();
+
+        // Live realtime subscription on new reviews
+        const channel = supabase
+            .channel('dirole-live-activity')
+            .on(
+                'postgres_changes',
+                { event: 'INSERT', schema: 'public', table: 'reviews' },
+                () => {
+                    void loadActivity(true);
+                }
+            )
+            .subscribe();
+
+        return () => {
+            void supabase.removeChannel(channel);
+        };
+    }, [loadActivity]);
 
     if (isLoading) {
         return (

@@ -33,7 +33,8 @@ import { RateAppModal } from '../components/RateAppModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getCachedNearbyRoles, getUserProfile, toggleFavorite, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
+import { getNearbyRoles, getCachedNearbyRoles, getLocationById, getUserProfile, toggleFavorite, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
+import { registerDevicePushToken } from '../services/pushService';
 import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
 import { signOut } from '../services/authService';
 import { Capacitor } from '@capacitor/core';
@@ -390,8 +391,30 @@ export function MobileLayout({
         setCurrentUser(preloadedUser || null);
         if (preloadedUser) {
             setShowSplash(false);
+            if (!preloadedUser.id.startsWith('guest_')) {
+                void registerDevicePushToken(preloadedUser.id);
+            }
         }
     }, [preloadedUser]);
+
+    // Handle shared venue deep links (?loc=<uuid> or /local/<uuid>)
+    useEffect(() => {
+        if (!currentUser) return;
+        const params = new URLSearchParams(window.location.search);
+        const pathMatch = window.location.pathname.match(/^\/local\/([0-9a-f-]{36})$/i);
+        const sharedLocId = params.get('loc') || pathMatch?.[1];
+        if (!sharedLocId || !/^[0-9a-f-]{36}$/i.test(sharedLocId)) return;
+
+        let active = true;
+        void getLocationById(sharedLocId, userLocationRef.current?.lat, userLocationRef.current?.lng).then((loc) => {
+            if (!active || !loc) return;
+            setSelectedLocation(loc);
+            setMapTarget({ lat: loc.latitude, lng: loc.longitude });
+            setIsDetailsModalOpen(true);
+            window.history.replaceState({}, '', '/');
+        });
+        return () => { active = false; };
+    }, [currentUser]);
 
     useEffect(() => {
         setIsEmailUnverified(initialEmailUnverified);

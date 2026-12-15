@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, Location } from '../types';
-import { getLocationsByUser, triggerHaptic } from '../services/mockService';
+import { getLocationsByUser, getPendingBusinessClaims, triggerHaptic } from '../services/mockService';
 import { DEFAULT_LOCATION_IMAGES } from '../constants';
 
 interface OwnerListModalProps {
@@ -17,6 +17,7 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
     onOpenLocation
 }) => {
     const [locations, setLocations] = useState<Location[]>([]);
+    const [pendingClaims, setPendingClaims] = useState<Array<{ id: string; locationId: string; status: string; createdAt: Date; description?: string }>>([]);
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
@@ -36,11 +37,15 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
         }
         let active = true;
         setIsLoading(true);
-        getLocationsByUser(currentUser.id)
-            .then(docs => {
+        Promise.all([
+            getLocationsByUser(currentUser.id),
+            getPendingBusinessClaims(currentUser.id),
+        ])
+            .then(([docs, claims]) => {
                 if (!active) return;
                 const owned = docs.filter(l => l.ownerId === currentUser.id);
                 setLocations(owned);
+                setPendingClaims(claims.filter(c => c.status === 'pending'));
             })
             .catch(err => console.error("Error fetching owner locations:", err))
             .finally(() => {
@@ -83,8 +88,24 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
                             <i className="fas fa-circle-notch animate-spin text-yellow-500 text-3xl"></i>
                             <p className="text-sm font-bold text-slate-400 uppercase tracking-widest animate-pulse">Buscando locais...</p>
                         </div>
-                    ) : locations.length > 0 ? (
+                    ) : locations.length > 0 || pendingClaims.length > 0 ? (
                         <div className="space-y-4">
+                            {pendingClaims.length > 0 && (
+                                <div className="space-y-2">
+                                    <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest px-1">Solicitações em Análise ({pendingClaims.length})</p>
+                                    {pendingClaims.map(claim => (
+                                        <div key={claim.id} className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-4 flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-black text-white uppercase tracking-wide truncate">Solicitação #{claim.id.slice(0, 8)}</p>
+                                                <p className="text-[10px] text-amber-200/80 mt-0.5 truncate">{claim.description || 'Aguardando validação da equipe Dirole'}</p>
+                                            </div>
+                                            <span className="shrink-0 text-[9px] font-black uppercase px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                                Pendente
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             {locations.map(loc => (
                                 <button
                                     key={loc.id}

@@ -10,6 +10,7 @@ interface StoryViewerProps {
     currentUserId: string;
     onClose: () => void;
     onStoryViewed: (storyId: string) => void;
+    onDeleteStory?: (storyId: string) => void;
 }
 
 export const StoryViewer: React.FC<StoryViewerProps> = ({
@@ -18,7 +19,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     initialIndex = 0,
     currentUserId,
     onClose,
-    onStoryViewed
+    onStoryViewed,
+    onDeleteStory
 }) => {
     const [currentIndex, setCurrentIndex] = useState(initialIndex);
     const [progress, setProgress] = useState(0);
@@ -151,14 +153,29 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                             <p className="text-white/60 text-xs">{timeAgo(currentStory.createdAt)}</p>
                         </div>
                     </div>
-                    <button
-                        type="button"
-                        aria-label="Fechar story"
-                        onClick={onClose}
-                        className="w-10 h-10 shrink-0 rounded-full bg-black/30 backdrop-blur flex items-center justify-center text-white"
-                    >
-                        <i className="fas fa-times"></i>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                        {onDeleteStory && currentStory.userId === currentUserId && (
+                            <button
+                                type="button"
+                                aria-label="Excluir meu story"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteStory(currentStory.id);
+                                }}
+                                className="w-10 h-10 rounded-full bg-red-500/20 backdrop-blur flex items-center justify-center text-red-400 hover:bg-red-500/30"
+                            >
+                                <i className="fas fa-trash-alt text-xs"></i>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            aria-label="Fechar story"
+                            onClick={onClose}
+                            className="w-10 h-10 rounded-full bg-black/30 backdrop-blur flex items-center justify-center text-white"
+                        >
+                            <i className="fas fa-times"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
 

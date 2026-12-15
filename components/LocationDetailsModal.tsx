@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Location, Review, LocationEvent, GalleryItem, Story } from '../types';
 import { Thermometer } from './Thermometer';
-import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails } from '../services/mockService';
+import { verifyLocation, triggerHaptic, getReviewsForLocation, getEventsForLocation, getGalleryForLocation, uploadGalleryPhoto, blockUser, submitReview, getUserProfile, checkVerification, calculateDistance, getStoriesByLocation, markStoryAsViewed, updateLocationDetails, deleteReview, deleteStory, createLocationEvent, deleteLocationEvent } from '../services/mockService';
 import { showAlert, showConfirm } from '../services/dialogService';
 import { StoryViewer } from './StoryViewer';
 import UserAvatar from './UserAvatar';
@@ -56,6 +56,12 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const [editWpp, setEditWpp] = useState(location?.whatsapp || '');
     const [editIsOpen, setEditIsOpen] = useState(location ? location.isOpen : true);
     const [isSavingOwner, setIsSavingOwner] = useState(false);
+    const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+    const [newEventTitle, setNewEventTitle] = useState('');
+    const [newEventDate, setNewEventDate] = useState('');
+    const [newEventCategory, setNewEventCategory] = useState('Show');
+    const [newEventDesc, setNewEventDesc] = useState('');
+    const [isCreatingEvent, setIsCreatingEvent] = useState(false);
 
     const currentUser = getUserProfile();
     const isOwner = currentUser?.id === location?.ownerId;
@@ -419,23 +425,53 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                             <i className="fas fa-circle-notch fa-spin"></i>
                         </div>
                     ) : reviews.length > 0 ? (
-                        reviews.map((review) => (
+                        reviews.map((review) => {
+                            const isOwnReview = Boolean(currentUser && review.userId === currentUser.id);
+                            return (
                             <div key={review.id} className="bg-white/5 rounded-xl p-4 border border-white/5 relative group">
                                 <div className="absolute top-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex gap-2">
-                                    <button
-                                        onClick={() => handleBlock(review.userId)}
-                                        className="text-slate-600 hover:text-slate-400 p-1"
-                                        title="Bloquear Usuário"
-                                    >
-                                        <i className="fas fa-ban text-xs"></i>
-                                    </button>
-                                    <button
-                                        onClick={() => onReport && onReport(review.id || '', 'review', `Review de ${review.userName}`)}
-                                        className="text-slate-600 hover:text-red-500 p-1"
-                                        title="Denunciar Comentário"
-                                    >
-                                        <i className="fas fa-flag text-xs"></i>
-                                    </button>
+                                    {isOwnReview && review.id ? (
+                                        <button
+                                            type="button"
+                                            aria-label="Excluir minha avaliação"
+                                            onClick={async () => {
+                                                if (await showConfirm('Deseja excluir sua avaliação?', { title: 'Excluir avaliação', confirmLabel: 'Excluir', variant: 'danger' })) {
+                                                    const ok = await deleteReview(review.id!);
+                                                    if (ok) {
+                                                        setReviews((prev) => prev.filter((r) => r.id !== review.id));
+                                                        onShowToast?.('Avaliação excluída', 'Seu comentário foi removido.', 'success');
+                                                    } else {
+                                                        onShowToast?.('Erro', 'Não foi possível excluir a avaliação.', 'error');
+                                                    }
+                                                }
+                                            }}
+                                            className="text-slate-500 hover:text-red-400 p-1"
+                                            title="Excluir minha avaliação"
+                                        >
+                                            <i className="fas fa-trash-alt text-xs"></i>
+                                        </button>
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button"
+                                                aria-label="Bloquear usuário"
+                                                onClick={() => handleBlock(review.userId)}
+                                                className="text-slate-600 hover:text-slate-400 p-1"
+                                                title="Bloquear Usuário"
+                                            >
+                                                <i className="fas fa-ban text-xs"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label="Denunciar comentário"
+                                                onClick={() => onReport && onReport(review.id || '', 'review', `Review de ${review.userName}`)}
+                                                className="text-slate-600 hover:text-red-500 p-1"
+                                                title="Denunciar Comentário"
+                                            >
+                                                <i className="fas fa-flag text-xs"></i>
+                                            </button>
+                                        </>
+                                    )}
                                 </div>
 
                                 <div className="flex justify-between items-start mb-2">
@@ -463,10 +499,10 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                                     </div>
                                 </div>
                                 {review.comment && review.comment.trim() !== "" && (
-                                    <p className="text-sm text-slate-300 leading-relaxed italic">"{review.comment}"</p>
+                                    <p className="text-sm text-slate-300 leading-relaxed italic break-words">"{review.comment}"</p>
                                 )}
                             </div>
-                        ))
+                        );})
                     ) : (
                         <div className="text-center py-8 text-slate-500 border-2 border-dashed border-white/5 rounded-xl">
                             <p>Nenhum comentário ainda.</p>
@@ -500,26 +536,46 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     const renderAgenda = () => (
         <div className="space-y-4 animate-fade-in pt-2">
             {events.length > 0 ? (
-                events.map(event => (
-                    <div key={event.id} className="bg-white/5 rounded-xl border border-white/5 overflow-hidden flex">
-                        <div className="w-24 bg-slate-800 relative">
-                            <img src={event.imageUrl} className="w-full h-full object-cover opacity-60" />
+                events.map(event => {
+                    const eventDate = new Date(event.date);
+                    return (
+                    <div key={event.id} className="bg-white/5 rounded-xl border border-white/5 overflow-hidden flex relative">
+                        <div className="w-24 bg-slate-800 relative shrink-0">
+                            {event.imageUrl && <img src={event.imageUrl} alt={event.title} className="w-full h-full object-cover opacity-60" />}
                             <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 backdrop-blur-[2px]">
-                                <span className="text-lg font-bold text-white">{event.date.getDate()}</span>
+                                <span className="text-lg font-bold text-white">{eventDate.getDate()}</span>
                                 <span className="text-[10px] uppercase font-bold text-slate-300">
-                                    {event.date.toLocaleString('pt-BR', { month: 'short' }).replace('.', '')}
+                                    {eventDate.toLocaleString('pt-BR', { month: 'short' }).replace('.', '')}
                                 </span>
                             </div>
                         </div>
-                        <div className="p-4 flex-1">
-                            <span className="text-[10px] font-bold text-dirole-primary bg-dirole-primary/10 px-2 py-0.5 rounded uppercase tracking-wider mb-1 inline-block">
-                                {event.category}
-                            </span>
-                            <h4 className="font-bold text-white text-lg leading-tight">{event.title}</h4>
-                            <p className="text-xs text-slate-400 mt-1">{event.description}</p>
+                        <div className="p-4 flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[10px] font-bold text-dirole-primary bg-dirole-primary/10 px-2 py-0.5 rounded uppercase tracking-wider mb-1 inline-block">
+                                    {event.category}
+                                </span>
+                                {isOwner && (
+                                    <button
+                                        type="button"
+                                        aria-label="Remover evento"
+                                        onClick={async () => {
+                                            const ok = await deleteLocationEvent(event.id);
+                                            if (ok) {
+                                                setEvents((prev) => prev.filter((e) => e.id !== event.id));
+                                                onShowToast?.('Evento removido', 'A agenda foi atualizada.', 'success');
+                                            }
+                                        }}
+                                        className="text-slate-500 hover:text-red-400 p-1"
+                                    >
+                                        <i className="fas fa-trash-alt text-xs"></i>
+                                    </button>
+                                )}
+                            </div>
+                            <h4 className="font-bold text-white text-lg leading-tight break-words">{event.title}</h4>
+                            <p className="text-xs text-slate-400 mt-1 break-words">{event.description}</p>
                         </div>
                     </div>
-                ))
+                );})
             ) : (
                 <div className="flex flex-col items-center justify-center py-16 px-6 text-center bg-white/[0.02] border border-white/5 rounded-3xl animate-fade-in">
                     <div className="w-16 h-16 bg-slate-800/30 rounded-full flex items-center justify-center mb-6 text-3xl">
@@ -539,7 +595,14 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
             <div className="grid grid-cols-3 gap-1">
                 {gallery.map(item => (
                     <div key={item.id} className="relative aspect-square group overflow-hidden bg-slate-800 rounded-lg">
-                        <img src={item.imageUrl} alt={`Foto de ${item.userName}`} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                        <button
+                            type="button"
+                            onClick={() => setLightboxImage(item.imageUrl)}
+                            aria-label={`Ampliar foto de ${item.userName}`}
+                            className="w-full h-full block"
+                        >
+                            <img src={item.imageUrl} alt={`Foto de ${item.userName}`} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                        </button>
 
                         <button
                             type="button"
@@ -756,6 +819,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                     </div>
 
                     <button
+                        type="button"
                         onClick={() => { triggerHaptic(); handleSaveOwnerChanges(); }}
                         disabled={isSavingOwner}
                         className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-black uppercase tracking-[0.2em] py-4 rounded-xl transition-all shadow-lg active:scale-95 text-xs flex items-center justify-center gap-2 mt-4"
@@ -767,6 +831,75 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                         )}
                     </button>
                 </div>
+            </div>
+
+            {/* Owner Event Creation (Agenda CRUD) */}
+            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-3">
+                <h4 className="text-xs font-black text-white uppercase tracking-widest flex items-center gap-2">
+                    <i className="fas fa-calendar-plus text-dirole-primary"></i>
+                    Novo Evento na Agenda
+                </h4>
+                <input
+                    type="text"
+                    value={newEventTitle}
+                    onChange={(e) => setNewEventTitle(e.target.value)}
+                    placeholder="Nome do evento (ex: Samba ao Vivo)"
+                    className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-dirole-primary"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                    <input
+                        type="datetime-local"
+                        value={newEventDate}
+                        onChange={(e) => setNewEventDate(e.target.value)}
+                        className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-dirole-primary"
+                    />
+                    <select
+                        value={newEventCategory}
+                        onChange={(e) => setNewEventCategory(e.target.value)}
+                        className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-dirole-primary"
+                    >
+                        <option value="Show">Show</option>
+                        <option value="DJ / Festa">DJ / Festa</option>
+                        <option value="Happy Hour">Happy Hour</option>
+                        <option value="Promoção">Promoção</option>
+                    </select>
+                </div>
+                <textarea
+                    value={newEventDesc}
+                    onChange={(e) => setNewEventDesc(e.target.value)}
+                    placeholder="Detalhes (atrações, promoção, entrada)..."
+                    rows={2}
+                    className="w-full bg-black/30 border border-white/10 rounded-xl p-3 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-dirole-primary resize-none"
+                />
+                <button
+                    type="button"
+                    disabled={isCreatingEvent || !newEventTitle.trim() || !newEventDate}
+                    onClick={async () => {
+                        setIsCreatingEvent(true);
+                        try {
+                            const created = await createLocationEvent(location.id, {
+                                title: newEventTitle,
+                                date: newEventDate,
+                                category: newEventCategory,
+                                description: newEventDesc,
+                            });
+                            if (created) {
+                                setEvents((prev) => [...prev, created].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
+                                setNewEventTitle('');
+                                setNewEventDate('');
+                                setNewEventDesc('');
+                                onShowToast?.('Evento publicado!', 'Já está visível na aba Agenda.', 'success');
+                            } else {
+                                onShowToast?.('Erro', 'Não foi possível criar o evento.', 'error');
+                            }
+                        } finally {
+                            setIsCreatingEvent(false);
+                        }
+                    }}
+                    className="w-full bg-dirole-primary hover:bg-dirole-primary/80 text-white font-black uppercase tracking-widest py-3 rounded-xl text-xs transition-all disabled:opacity-40"
+                >
+                    {isCreatingEvent ? 'Publicando...' : 'Publicar Evento'}
+                </button>
             </div>
         </div>
     );
@@ -976,7 +1109,47 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                             const user = getUserProfile();
                             if (user) markStoryAsViewed(storyId, user.id);
                         }}
+                        onDeleteStory={async (storyId) => {
+                            if (await showConfirm('Excluir este story?', { title: 'Excluir story', confirmLabel: 'Excluir', variant: 'danger' })) {
+                                const ok = await deleteStory(storyId);
+                                if (ok) {
+                                    setStories((prev) => {
+                                        const next = prev.filter((s) => s.id !== storyId);
+                                        if (next.length === 0) setIsStoryViewerOpen(false);
+                                        return next;
+                                    });
+                                    onShowToast?.('Story excluído', 'Seu story foi removido.', 'success');
+                                }
+                            }
+                        }}
                     />,
+                    document.body
+                )}
+
+                {/* Gallery Fullscreen Lightbox */}
+                {lightboxImage && createPortal(
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Visualizar foto em tela cheia"
+                        className="fixed inset-0 z-[9999] bg-black/95 flex items-center justify-center p-4"
+                        onClick={() => setLightboxImage(null)}
+                    >
+                        <button
+                            type="button"
+                            aria-label="Fechar foto"
+                            onClick={() => setLightboxImage(null)}
+                            className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center"
+                        >
+                            <i className="fas fa-times"></i>
+                        </button>
+                        <img
+                            src={lightboxImage}
+                            alt="Foto ampliada"
+                            className="max-w-full max-h-[85dvh] object-contain rounded-2xl"
+                            onClick={(e) => e.stopPropagation()}
+                        />
+                    </div>,
                     document.body
                 )}
 
