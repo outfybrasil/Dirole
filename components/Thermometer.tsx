@@ -22,10 +22,13 @@ export const Thermometer: React.FC<ThermometerProps> = ({ stats, compact = false
 
   const getStaleInfo = () => {
     if (!lastUpdated) return { isStale: true, label: 'Sem dados' };
-    const diff = Date.now() - new Date(lastUpdated).getTime();
+    const ts = new Date(lastUpdated).getTime();
+    if (!Number.isFinite(ts)) return { isStale: true, label: 'Sem dados' };
+    const diff = Math.max(0, Date.now() - ts);
     const hours = diff / (1000 * 60 * 60);
     const mins = Math.floor(diff / (1000 * 60));
 
+    if (hours >= 24) return { isStale: true, label: `Atualizado há ${Math.floor(hours / 24)}d` };
     if (hours >= 4) return { isStale: true, label: `Atualizado há ${Math.floor(hours)}h` };
     if (mins < 1) return { isStale: false, label: 'agora mesmo' };
     if (mins < 60) return { isStale: false, label: `há ${mins}min` };

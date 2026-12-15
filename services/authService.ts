@@ -16,22 +16,33 @@ const getEmailVerificationRedirectUrl = () => {
     return window.location.origin;
 };
 
-export const signUpWithEmail = async (email: string, pass: string, name: string) => {
+export const signUpWithEmail = async (
+    email: string,
+    pass: string,
+    name: string,
+    extraMeta?: { nickname?: string; avatar?: string; gender?: string; age?: string }
+) => {
     try {
         const { data, error } = await supabase.auth.signUp({
             email: email.trim(),
             password: pass,
             options: {
-                data: { name },
+                data: {
+                    name,
+                    ...(extraMeta?.nickname ? { nickname: extraMeta.nickname } : {}),
+                    ...(extraMeta?.avatar ? { avatar: extraMeta.avatar } : {}),
+                    ...(extraMeta?.gender ? { gender: extraMeta.gender } : {}),
+                    ...(extraMeta?.age ? { age: extraMeta.age } : {}),
+                },
                 emailRedirectTo: getEmailVerificationRedirectUrl(),
             },
         });
 
         if (error) throw error;
         console.log('[Auth] Sign up successful');
-        return data.user;
-    } catch (e: any) {
-        console.error('[Auth] Sign up error:', e.message || e);
+        return { user: data.user, session: data.session };
+    } catch (e: unknown) {
+        console.error('[Auth] Sign up error:', e instanceof Error ? e.message : e);
         throw e;
     }
 };
@@ -103,13 +114,13 @@ export const signOut = async () => {
 
 export const sendVerificationEmail = async (emailOverride?: string) => {
     try {
-        let email = emailOverride;
+        let email = emailOverride?.trim();
         if (!email) {
             const { data } = await supabase.auth.getUser();
             email = data.user?.email;
         }
         if (!email) {
-            return true; // Supabase already sends confirmation email automatically during signUp
+            throw new Error('Não foi possível identificar o e-mail para reenvio.');
         }
 
         const { error } = await supabase.auth.resend({
@@ -122,7 +133,7 @@ export const sendVerificationEmail = async (emailOverride?: string) => {
         if (error) throw error;
         console.log('[Auth] Verification email resent');
         return true;
-    } catch (e: any) {
+    } catch (e: unknown) {
         console.error('[Auth] Error sending verification email:', e);
         throw e;
     }
@@ -142,18 +153,57 @@ export const verifyEmail = async (code: string) => {
 
 export const sendPasswordResetEmail = async (email: string) => {
     const clean = email.trim();
-    if (!clean) throw new Error('Informe seu e-mail para recuperar a senha.');
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+        throw new Error('Informe um e-mail válido para recuperar a senha.');
+    }
+    const redirectTo = Capacitor.isNativePlatform()
+        ? getAppRedirectUrl('auth-redirect.html?type=recovery')
+        : getAppRedirectUrl();
     const { error } = await supabase.auth.resetPasswordForEmail(clean, {
-        redirectTo: getAppRedirectUrl(),
+        redirectTo,
     });
     if (error) throw error;
     return true;
 };
 
+export const updateUserPassword = async (newPassword: string) => {
+    if (!newPassword || newPassword.length < 8) {
+        throw new Error('A nova senha deve ter pelo menos 8 caracteres.');
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    return true;
+};
+
 export const deleteCurrentAccount = async () => {
+    // Clean user files via official Storage API first (Supabase Cloud blocks direct SQL DELETE on storage.objects)
+    try {
+        const { data: authData } = await supabase.auth.getUser();
+        const userId = authData.user?.id;
+        const bucket = import.meta.env.VITE_SUPABASE_AVATARS_BUCKET || 'avatars';
+        if (userId) {
+            const folders = [userId, `${userId}/uploads`];
+            for (const folder of folders) {
+                const { data: files } = await supabase.storage.from(bucket).list(folder, { limit: 500 });
+                if (files && files.length > 0) {
+                    const paths = files
+                        .filter((f) => f.id && f.name)
+                        .map((f) => `${folder}/${f.name}`);
+                    if (paths.length > 0) {
+                        await supabase.storage.from(bucket).remove(paths);
+                    }
+                }
+            }
+        }
+    } catch (storageErr) {
+        console.warn('[Auth] Storage cleanup before account deletion had partial failure:', storageErr);
+    }
+
     const { error } = await supabase.rpc('delete_user_account');
     if (error) throw error;
     localStorage.removeItem('dirole_user_profile');
+    localStorage.removeItem('dirole_nearby_cache_v1');
+    localStorage.removeItem('dirole_ext_cache_v1');
     await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     return true;
 };

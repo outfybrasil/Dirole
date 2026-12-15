@@ -25,6 +25,7 @@ www
 *.jks
 *.keystore
 *.p12
+keystore.properties
 
 # Generated screenshots
 screenshots/

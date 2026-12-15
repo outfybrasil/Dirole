@@ -33,9 +33,10 @@ import { RateAppModal } from '../components/RateAppModal';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 
 import { Location, Filters, User, MapBounds } from '../types';
-import { getNearbyRoles, getUserProfile, toggleFavorite, syncUserProfile, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
+import { getNearbyRoles, getCachedNearbyRoles, getUserProfile, toggleFavorite, triggerHaptic, requestNotificationPermission, sendLocalNotification, searchLocations, getUserById, getPendingFriendRequests, getPendingInvites, getStoryCountsByLocations } from '../services/mockService';
 import { INITIAL_CENTER, LEVEL_THRESHOLDS } from '../constants';
-import { getCurrentSession, signOut, supabase } from '../services/authService';
+import { signOut } from '../services/authService';
+import { Capacitor } from '@capacitor/core';
 
 import { useDeepLinks } from '../hooks/useDeepLinks';
 import { useLocationTracking } from '../hooks/useLocationTracking';
@@ -44,16 +45,24 @@ import { App } from '@capacitor/app';
 
 interface MobileLayoutProps {
     preloadedUser?: User | null;
+    initialEmailUnverified?: boolean;
+    initialVerificationEmail?: string;
+    isPasswordRecovery?: boolean;
+    onPasswordRecoveryComplete?: () => void;
 }
 
-export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
+export function MobileLayout({
+    preloadedUser,
+    initialEmailUnverified = false,
+    initialVerificationEmail = '',
+    isPasswordRecovery = false,
+    onPasswordRecoveryComplete,
+}: MobileLayoutProps) {
     // --- AUTH & SPLASH STATE ---
-    const [showSplash, setShowSplash] = useState(!preloadedUser);
-    const [isAuthChecking, setIsAuthChecking] = useState(!preloadedUser);
+    const [showSplash, setShowSplash] = useState(!preloadedUser && !isPasswordRecovery && !initialEmailUnverified);
     const [currentUser, setCurrentUser] = useState<User | null>(preloadedUser || null);
-    const [showLogin, setShowLogin] = useState(false);
-    const [isEmailUnverified, setIsEmailUnverified] = useState(false);
-    const [verificationEmail, setVerificationEmail] = useState('');
+    const [isEmailUnverified, setIsEmailUnverified] = useState(initialEmailUnverified);
+    const [verificationEmail, setVerificationEmail] = useState(initialVerificationEmail);
 
     // --- APP STATE ---
     const [activeTab, setActiveTab] = useState<'map' | 'list' | 'rank'>('map');
@@ -113,7 +122,6 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         if (isProfileModalOpen) { setIsProfileModalOpen(false); return; }
         if (showFilters) { setShowFilters(false); return; }
         if (isDetailsModalOpen) { setIsDetailsModalOpen(false); return; }
-        if (showLogin) { setShowLogin(false); return; }
 
         // If no modal is open and on a different tab, go back to map
         if (activeTab !== 'map') {
@@ -121,13 +129,17 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             return;
         }
 
-        // Default: browser go back or exit
-        window.history.back();
+        // Default: exit on native Capacitor, otherwise browser history back
+        if (Capacitor.isNativePlatform()) {
+            void App.exitApp();
+        } else {
+            window.history.back();
+        }
     }, [
         isDetailsModalOpen, isProfileModalOpen, isFriendsModalOpen, isNotificationsModalOpen,
         isQRScannerOpen, showFilters, isAddModalOpen, isReviewModalOpen, isStoryCameraOpen,
         isClaimModalOpen, isReportModalOpen, isInviteModalOpen, isDataModalOpen, isPrivacyModalOpen,
-        showOnboarding, isRateModalOpen, isOwnerListOpen, showLogin, activeTab
+        showOnboarding, isRateModalOpen, isOwnerListOpen, activeTab
     ]);
 
     const handleBackRef = useRef(handleBack);
@@ -187,8 +199,9 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
     const [storyLocation, setStoryLocation] = useState<Location | null>(null);
     const [reportTarget, setReportTarget] = useState<{ id: string, type: 'location' | 'review' | 'photo' | 'user', name?: string } | null>(null);
-    const [scannedUser, setScannedUser] = useState<any>(null);
+    const [scannedUser, setScannedUser] = useState<User | null>(null);
     const [detailsRefreshTrigger, setDetailsRefreshTrigger] = useState(0);
+    const [searchResetKey, setSearchResetKey] = useState(0);
 
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [showConfetti, setShowConfetti] = useState(false);
@@ -225,21 +238,43 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
     const maxDistanceRef = useRef(filters.maxDistance);
     const fetchedRadiusRef = useRef(0);
+    const isSearchActiveRef = useRef(false);
+    const searchOriginRef = useRef(searchOrigin);
+    const currentMapCenterRef = useRef(currentMapCenter);
+    const userLocationRef = useRef(userLocation);
     useEffect(() => { maxDistanceRef.current = filters.maxDistance; }, [filters.maxDistance]);
+    useEffect(() => { searchOriginRef.current = searchOrigin; }, [searchOrigin]);
+    useEffect(() => { currentMapCenterRef.current = currentMapCenter; }, [currentMapCenter]);
+    useEffect(() => { userLocationRef.current = userLocation; }, [userLocation]);
 
     const fetchSeqRef = useRef(0);
 
     const fetchData = useCallback(async (lat: number, lng: number, bounds?: MapBounds) => {
         const seq = ++fetchSeqRef.current;
-        if (!isRefreshingRef.current) setIsLoading(true);
-        setSearchOrigin({ lat, lng });
+        const radiusKm = maxDistanceRef.current || 10;
+        fetchedRadiusRef.current = radiusKm;
+        isSearchActiveRef.current = false;
+
+        // Instant SWR cache hydration so returning users see pins immediately
+        const cached = getCachedNearbyRoles(lat, lng);
+        if (cached && cached.length > 0) {
+            setLocations((prev) => (prev.length === 0 ? cached : prev));
+        } else if (!isRefreshingRef.current) {
+            setIsLoading(true);
+        }
+
+        setSearchOrigin((prev) => (prev && prev.lat === lat && prev.lng === lng ? prev : { lat, lng }));
 
         try {
             const queryBounds = bounds || currentMapBounds.current || undefined;
-            const radiusKm = maxDistanceRef.current || 10;
-            const data = await getNearbyRoles(lat, lng, queryBounds, radiusKm);
+            const data = await getNearbyRoles(lat, lng, queryBounds, radiusKm, {
+                onPartial: (partialLocations) => {
+                    if (seq !== fetchSeqRef.current) return;
+                    setLocations(partialLocations);
+                    setIsLoading(false);
+                },
+            });
             if (seq !== fetchSeqRef.current) return;
-            fetchedRadiusRef.current = radiusKm;
             setLocations(data);
             setSelectedLocation((prev) => {
                 if (!prev) return prev;
@@ -257,6 +292,15 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             }
         } catch (err) {
             console.error(err);
+            if (seq === fetchSeqRef.current) {
+                addToast({
+                    title: 'Erro ao buscar rolês',
+                    message: 'Verifique sua conexão e tente novamente.',
+                    type: 'error',
+                    actionLabel: 'Tentar',
+                    action: () => { void fetchData(lat, lng, bounds); },
+                });
+            }
         } finally {
             if (seq === fetchSeqRef.current) {
                 setIsLoading(false);
@@ -264,15 +308,16 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 setPullY(0);
             }
         }
-    }, []);
+    }, [addToast]);
 
+    // Only re-fetch when the user increases the distance slider beyond what was already fetched
     useEffect(() => {
-        if (!hasInitialLoad) return;
+        if (!hasInitialLoad || isSearchActiveRef.current) return;
         if (filters.maxDistance > fetchedRadiusRef.current) {
-            const origin = searchOrigin || currentMapCenter || userLocation || INITIAL_CENTER;
-            fetchData(origin.lat, origin.lng);
+            const origin = searchOriginRef.current || currentMapCenterRef.current || userLocationRef.current || INITIAL_CENTER;
+            void fetchData(origin.lat, origin.lng);
         }
-    }, [filters.maxDistance, hasInitialLoad, searchOrigin, currentMapCenter, userLocation, fetchData]);
+    }, [filters.maxDistance, hasInitialLoad, fetchData]);
 
     const fetchNotificationCount = useCallback(async (userId: string) => {
         try {
@@ -340,95 +385,30 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         fetchNotificationCount,
     });
 
-    // Sync when preloadedUser updates from App.tsx (e.g. after Google OAuth PKCE callback)
+    // Sync auth state from App.tsx (single source of truth)
     useEffect(() => {
+        setCurrentUser(preloadedUser || null);
         if (preloadedUser) {
-            setCurrentUser(preloadedUser);
-            setIsAuthChecking(false);
+            setShowSplash(false);
         }
     }, [preloadedUser]);
 
-    // --- INITIALIZATION ---
     useEffect(() => {
-        let isActive = true;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, authSession) => {
-            if (authSession?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
-                const user = authSession.user;
-                setIsEmailUnverified(!user.email_confirmed_at);
-                if (!user.email_confirmed_at) {
-                    setVerificationEmail(user.email || '');
-                }
-                // Defer Supabase DB call outside onAuthStateChange callback to prevent auth lock deadlock
-                setTimeout(async () => {
-                    if (!isActive) return;
-                    const syncedUser = await syncUserProfile(user.id, {
-                        email: user.email || '',
-                        name:
-                            user.user_metadata?.name ||
-                            user.user_metadata?.full_name ||
-                            user.email?.split('@')[0] ||
-                            'Usuário',
-                        avatar:
-                            user.user_metadata?.avatar_url ||
-                            user.user_metadata?.picture,
-                    });
-                    if (isActive && syncedUser) setCurrentUser(syncedUser);
-                    if (isActive) setIsAuthChecking(false);
-                }, 0);
-            } else if (event === 'SIGNED_OUT') {
-                setCurrentUser(null);
-                localStorage.removeItem('dirole_user_profile');
-                setIsAuthChecking(false);
-            }
-        });
+        setIsEmailUnverified(initialEmailUnverified);
+        if (initialVerificationEmail) setVerificationEmail(initialVerificationEmail);
+    }, [initialEmailUnverified, initialVerificationEmail]);
 
-        const initAuth = async () => {
-            try {
-                const localProfile = getUserProfile();
-                if (localProfile) setCurrentUser(localProfile);
-
-                if (localProfile?.id?.startsWith('guest_') || !navigator.onLine) {
-                    return;
-                }
-
-                const isOAuthCallback = window.location.search.includes('code=') || window.location.hash.includes('access_token=');
-                const session = await getCurrentSession({ throwOnNetworkError: true });
-                if (session) {
-                    if (!isActive) return;
-                    setIsEmailUnverified(!session.emailVerification);
-                    if (session.emailVerification === false) setVerificationEmail(session.email);
-
-                    const syncedUser = await syncUserProfile(session.userId, {
-                        email: session.email,
-                        name: session.name,
-                    });
-                    if (isActive && syncedUser) setCurrentUser(syncedUser);
-                } else if (!isOAuthCallback) {
-                    if (!isActive) return;
-                    setCurrentUser(null);
-                    localStorage.removeItem('dirole_user_profile');
-                }
-            } catch (err) {
-                // Keep cached localProfile on transient network errors
-            } finally {
-                if (isActive) setIsAuthChecking(false);
-            }
-        };
-
-        initAuth();
-
+    // --- INITIALIZATION (Splash, Onboarding, Custom Events) ---
+    useEffect(() => {
         const splashTimer = setTimeout(() => {
             setShowSplash(false);
-            requestNotificationPermission();
             if (!localStorage.getItem('dirole_onboarding_seen')) setShowOnboarding(true);
-        }, 2500);
+        }, preloadedUser ? 0 : 1200);
 
         const handleOpenAdd = () => { triggerHaptic(); setIsAddModalOpen(true); };
         window.addEventListener('open-add-location', handleOpenAdd);
 
         return () => {
-            isActive = false;
-            subscription.unsubscribe();
             clearTimeout(splashTimer);
             window.removeEventListener('open-add-location', handleOpenAdd);
             if (audioContextRef.current) {
@@ -436,7 +416,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 audioContextRef.current = null;
             }
         };
-    }, []);
+    }, [preloadedUser]);
 
 
 
@@ -461,16 +441,21 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     // --- UI HANDLERS ---
     const handleTextSearch = async (query: string) => {
         if (!query.trim()) {
-            if (searchOrigin) fetchData(searchOrigin.lat, searchOrigin.lng);
+            isSearchActiveRef.current = false;
+            setSearchResetKey((k) => k + 1);
+            const origin = searchOriginRef.current || currentMapCenterRef.current || userLocationRef.current || INITIAL_CENTER;
+            void fetchData(origin.lat, origin.lng);
             return;
         }
         setIsLoading(true);
         triggerHaptic();
         try {
-            const lat = currentMapCenter?.lat || userLocation?.lat || INITIAL_CENTER.lat;
-            const lng = currentMapCenter?.lng || userLocation?.lng || INITIAL_CENTER.lng;
+            const lat = currentMapCenterRef.current?.lat || userLocationRef.current?.lat || INITIAL_CENTER.lat;
+            const lng = currentMapCenterRef.current?.lng || userLocationRef.current?.lng || INITIAL_CENTER.lng;
             const results = await searchLocations(query, lat, lng);
             if (results.length > 0) {
+                isSearchActiveRef.current = true;
+                fetchedRadiusRef.current = 30;
                 setLocations(results);
                 setMapTarget({ lat: results[0].latitude, lng: results[0].longitude });
                 setFilters(prev => ({ ...prev, maxDistance: 30, types: [], minVibe: false, lowCost: false, onlyOpen: false, minCrowd: undefined, maxCrowd: undefined }));
@@ -479,6 +464,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
             }
         } catch (e) {
             console.error(e);
+            addToast({ title: "Erro na busca", message: "Não foi possível pesquisar agora.", type: 'error' });
         } finally {
             setIsLoading(false);
         }
@@ -489,11 +475,32 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
         localStorage.removeItem('dirole_user_profile');
         setCurrentUser(null);
         setLocations([]);
+        setStoryCounts({});
+        setSelectedLocation(null);
+        setStoryLocation(null);
+        setReportTarget(null);
+        setScannedUser(null);
+        setNotificationCount(0);
+        setToasts([]);
+        setIsEmailUnverified(false);
+        setVerificationEmail('');
         setHasInitialLoad(false);
+        setShowFilters(false);
         setIsProfileModalOpen(false);
         setIsFriendsModalOpen(false);
         setIsReviewModalOpen(false);
         setIsDetailsModalOpen(false);
+        setIsAddModalOpen(false);
+        setIsClaimModalOpen(false);
+        setIsInviteModalOpen(false);
+        setIsReportModalOpen(false);
+        setIsStoryCameraOpen(false);
+        setIsNotificationsModalOpen(false);
+        setIsQRScannerOpen(false);
+        setIsDataModalOpen(false);
+        setIsPrivacyModalOpen(false);
+        setIsOwnerListOpen(false);
+        setIsRateModalOpen(false);
         try { await signOut(); } catch (e) { console.warn('Logout failed', e); }
     }, []);
 
@@ -595,8 +602,8 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     }, [checkReviewRequest]);
 
     // --- XP & LEVEL CALC ---
-    const currentLevelThreshold = currentUser ? LEVEL_THRESHOLDS.find((t: any) => t.level === currentUser.level) || LEVEL_THRESHOLDS[0] : LEVEL_THRESHOLDS[0];
-    const nextLevelThreshold = currentUser ? LEVEL_THRESHOLDS.find((t: any) => t.level === currentUser.level + 1) : null;
+    const currentLevelThreshold = currentUser ? LEVEL_THRESHOLDS.find((t) => t.level === currentUser.level) || LEVEL_THRESHOLDS[0] : LEVEL_THRESHOLDS[0];
+    const nextLevelThreshold = currentUser ? LEVEL_THRESHOLDS.find((t) => t.level === currentUser.level + 1) : null;
 
     const xpProgress = useMemo(() => {
         if (!currentUser) return 0;
@@ -607,16 +614,23 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
     }, [currentUser, currentLevelThreshold, nextLevelThreshold]);
 
     // --- RENDER ---
-    if (showSplash || isAuthChecking || !currentUser || isEmailUnverified) {
+    if (showSplash || isPasswordRecovery || isEmailUnverified || !currentUser) {
         return (
             <AuthFlow
                 showSplash={showSplash}
-                isAuthChecking={isAuthChecking}
+                isAuthChecking={false}
                 currentUser={currentUser}
-                showLogin={showLogin}
-                setShowLogin={setShowLogin}
                 isEmailUnverified={isEmailUnverified}
                 verificationEmail={verificationEmail}
+                isPasswordRecovery={isPasswordRecovery}
+                onPasswordRecoveryComplete={() => {
+                    onPasswordRecoveryComplete?.();
+                    addToast({ title: 'Senha atualizada!', message: 'Sua nova senha já está ativa.', type: 'success' });
+                }}
+                onNeedsEmailVerification={(email) => {
+                    setVerificationEmail(email);
+                    setIsEmailUnverified(true);
+                }}
                 setCurrentUser={setCurrentUser}
                 toasts={toasts}
                 removeToast={removeToast}
@@ -722,8 +736,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                     )
                 )}
 
-                {activeTab === 'map' && (
-                    <div className="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative">
+                <div className={`flex-1 flex flex-col md:flex-row h-full overflow-hidden relative ${activeTab === 'map' ? '' : 'hidden'}`}>
 
 
                         {/* DESKTOP SIDEBAR */}
@@ -741,7 +754,7 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
 
                             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
                                 <div className="p-4 pb-3 shrink-0">
-                                    <SearchBar onSearch={handleTextSearch} />
+                                    <SearchBar onSearch={handleTextSearch} resetKey={searchResetKey} />
                                 </div>
 
                                 <div className="flex-1 overflow-y-auto sidebar-scroll pb-24">
@@ -750,7 +763,6 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                                             filters={filters}
                                             onChange={setFilters}
                                             onSearch={handleTextSearch}
-                                            onClose={() => setShowFilters(false)}
                                         />
                                         <div className="h-px bg-white/5 mx-5 my-3"></div>
                                         <ListView
@@ -798,15 +810,27 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                             </Suspense>
                         </div>
                     </div>
-                )}
 
                 {/* LIST TAB (Mobile & Desktop Full Grid) */}
                 {activeTab === 'list' && (
                     <div className="flex-1 flex flex-col">
-                        <div className="px-4 py-4 max-w-2xl mx-auto w-full">
-                            <SearchBar onSearch={handleTextSearch} />
+                        <div className="px-4 py-4 max-w-2xl mx-auto w-full flex items-center gap-2">
+                            <div className="flex-1 min-w-0">
+                                <SearchBar onSearch={handleTextSearch} resetKey={searchResetKey} className="!px-0" />
+                            </div>
+                            <button
+                                type="button"
+                                aria-label="Abrir filtros na lista"
+                                onClick={() => { triggerHaptic(); setShowFilters(true); }}
+                                className="relative w-12 h-12 shrink-0 rounded-full bg-white/5 border border-white/10 text-white hover:bg-white/10 flex items-center justify-center active:scale-90 transition-all"
+                            >
+                                <i className="fas fa-sliders-h text-sm"></i>
+                                {(filters.types.length > 0 || filters.minVibe || filters.lowCost || filters.onlyOpen || filters.minCrowd || filters.maxCrowd) && (
+                                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-dirole-secondary border border-[#0f0518]"></span>
+                                )}
+                            </button>
                         </div>
-                        <div className="flex-1 overflow-y-auto pb-safe">
+                        <div className="flex-1">
                             <Suspense fallback={<div className="p-4 text-center"><i className="fas fa-spinner animate-spin"></i></div>}>
                                 <ListView
                                     locations={filteredLocations}
@@ -830,35 +854,33 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 )}
             </div>
 
+            {/* FILTER DRAWER (Works on both Map and List tabs) */}
+            {showFilters && (
+                <>
+                    <div
+                        className="fixed inset-0 bg-black/70 z-[800] animate-fade-in"
+                        onClick={() => setShowFilters(false)}
+                    ></div>
+                    <div className={`
+                        z-[900] transition-transform duration-300 ease-out
+                        translate-y-0 flex flex-col
+                        fixed bottom-0 left-0 right-0 max-h-[80dvh] md:max-w-lg md:mx-auto
+                        bg-[#1a0b2e] rounded-t-[2.5rem]
+                        shadow-[0_-20px_60px_rgba(0,0,0,1)] border-t border-white/20
+                    `}>
+                        <div className="w-12 h-1.5 bg-white/30 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+                        <div className="flex-1 overflow-y-auto sidebar-scroll min-h-0 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+                            <Suspense fallback={<div className="p-4 text-center text-slate-500">Carregando filtros...</div>}>
+                                <FilterBar filters={filters} onChange={setFilters} onSearch={handleTextSearch} onClose={() => setShowFilters(false)} />
+                            </Suspense>
+                        </div>
+                    </div>
+                </>
+            )}
+
             {/* OVERLAYS AT ROOT LEVEL (Proper stacking and positioning) */}
             {activeTab === 'map' && (
                 <>
-                    {/* MOBILE DRAWER BACKDROP */}
-                    {showFilters && (
-                        <div
-                            className="fixed inset-0 bg-black/70 z-[800] md:hidden animate-fade-in"
-                            onClick={() => setShowFilters(false)}
-                        ></div>
-                    )}
-
-                    {/* MOBILE BOTTOM DRAWER */}
-                    {showFilters && (
-                        <div className={`
-                            z-[900] transition-transform duration-300 ease-out md:hidden
-                            translate-y-0 flex flex-col
-                            fixed bottom-0 left-0 right-0 h-[75vh]
-                            bg-[#1a0b2e] rounded-t-[2.5rem]
-                            shadow-[0_-20px_60px_rgba(0,0,0,1)] border-t border-white/20
-                        `}>
-                            <div className="w-12 h-1.5 bg-white/30 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
-                            <div className="flex-1 overflow-y-auto sidebar-scroll min-h-0 pb-10">
-                                <Suspense fallback={<div className="p-4 text-center text-slate-500">Loading Filters...</div>}>
-                                    <FilterBar filters={filters} onChange={setFilters} onSearch={handleTextSearch} onClose={() => setShowFilters(false)} />
-                                </Suspense>
-                            </div>
-                        </div>
-                    )}
-
                     {/* MAP CONTROLS CLUSTER (Thumb-friendly bottom-right, above bottom nav) */}
                     {!showFilters && (
                         <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] right-4 z-[90] pointer-events-none flex flex-col gap-2.5 items-end">
@@ -902,12 +924,13 @@ export function MobileLayout({ preloadedUser }: MobileLayoutProps) {
                 </>
             )}
 
-            <nav className="bottom-nav fixed bottom-0 left-0 right-0 bg-[#0f0518]/95 backdrop-blur-xl border-t border-white/10 z-[80] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-10px_40px_rgba(0,0,0,0.6)]">
+            <nav aria-label="Navegação principal" className="bottom-nav fixed bottom-0 left-0 right-0 bg-[#0f0518]/95 backdrop-blur-xl border-t border-white/10 z-[80] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-10px_40px_rgba(0,0,0,0.6)]">
                 <div className="max-w-md mx-auto grid grid-cols-3 gap-1">
-                    {['map', 'list', 'rank'].map((tab: any) => (
+                    {(['map', 'list', 'rank'] as const).map((tab) => (
                         <button
                             key={tab}
                             type="button"
+                            aria-current={activeTab === tab ? 'page' : undefined}
                             onClick={() => { triggerHaptic(); setActiveTab(tab); }}
                             className={`flex flex-col items-center justify-center space-y-1 transition-all py-1 rounded-xl ${activeTab === tab ? 'text-dirole-primary' : 'text-slate-400 hover:text-white'}`}
                         >

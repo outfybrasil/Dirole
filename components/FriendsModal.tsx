@@ -102,45 +102,70 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, cur
     const fetchData = async () => {
         if (!currentUser || isGuest) return;
         setIsLoading(true);
-        const allData = await getFriends(currentUser.id);
-
-        setFriends(allData.filter(u => u.friendshipStatus === FriendshipStatus.ACCEPTED));
-        setRequests(allData.filter(u => u.friendshipStatus === FriendshipStatus.PENDING_RECEIVED));
-        setIsLoading(false);
+        try {
+            const allData = await getFriends(currentUser.id);
+            setFriends(allData.filter(u => u.friendshipStatus === FriendshipStatus.ACCEPTED));
+            setRequests(allData.filter(u => u.friendshipStatus === FriendshipStatus.PENDING_RECEIVED));
+        } catch (err) {
+            console.error('[Friends] fetchData failed:', err);
+            onShowToast?.('Erro', 'Não foi possível carregar sua lista de amigos.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleSearch = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!currentUser || !searchQuery.trim() || isGuest) return;
         setIsLoading(true);
-        const results = await searchUsers(searchQuery, currentUser.id);
-        setSearchResults(results);
-        setIsLoading(false);
+        try {
+            const results = await searchUsers(searchQuery, currentUser.id);
+            setSearchResults(results);
+        } catch (err) {
+            console.error('[Friends] search failed:', err);
+            onShowToast?.('Erro na busca', 'Tente novamente em instantes.', 'error');
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleSendRequest = async (targetId: string) => {
         if (!currentUser || isGuest) return;
+        if (targetId === currentUser.id) {
+            onShowToast?.('Ops!', 'Você não pode adicionar a si mesmo.', 'info');
+            return;
+        }
         triggerHaptic();
 
-        // Optimistic UI updates
         setSearchResults(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.PENDING_SENT } : u));
         setSuggestedUsers(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.PENDING_SENT } : u));
 
-        const result = await sendFriendRequest(currentUser.id, targetId);
-        if (result.success) {
-            if (onShowToast) onShowToast("Convite Enviado! 📨", "Aguarde a aprovação do seu amigo.", 'success');
-        } else {
-            // Rollback optimistic update on failure
+        try {
+            const result = await sendFriendRequest(currentUser.id, targetId);
+            if (result.success) {
+                if (onShowToast) onShowToast("Convite Enviado! 📨", "Aguarde a aprovação do seu amigo.", 'success');
+            } else {
+                setSearchResults(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.NONE } : u));
+                setSuggestedUsers(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.NONE } : u));
+                if (onShowToast) onShowToast("Erro ao enviar", result.error || "Tente novamente.", 'error');
+            }
+        } catch (err) {
+            console.error('[Friends] send request failed:', err);
             setSearchResults(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.NONE } : u));
             setSuggestedUsers(prev => prev.map(u => u.id === targetId ? { ...u, friendshipStatus: FriendshipStatus.NONE } : u));
-            if (onShowToast) onShowToast("Erro ao enviar", result.error || "Tente novamente.", 'error');
+            onShowToast?.('Erro ao enviar', 'Tente novamente.', 'error');
         }
     };
 
     const handleResponse = async (friendshipId: string, accept: boolean) => {
         triggerHaptic();
-        await respondToFriendRequest(friendshipId, accept);
-        fetchData();
+        try {
+            await respondToFriendRequest(friendshipId, accept);
+            await fetchData();
+        } catch (err) {
+            console.error('[Friends] respond failed:', err);
+            onShowToast?.('Erro', 'Não foi possível responder à solicitação.', 'error');
+        }
     };
 
     const toggleQr = () => {

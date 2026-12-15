@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { triggerHaptic, uploadFile, createStory, getUserProfile } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
@@ -20,13 +21,60 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
 }) => {
     const [isUploading, setIsUploading] = useState(false);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const webFileInputRef = useRef<HTMLInputElement>(null);
+
+    const clearPreview = () => {
+        if (previewUrl && previewUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(previewUrl);
+        }
+        setPreviewUrl(null);
+        setSelectedFile(null);
+    };
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') handleClose();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    });
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl && previewUrl.startsWith('blob:')) {
+                URL.revokeObjectURL(previewUrl);
+            }
+        };
+    }, [previewUrl]);
 
     if (!isOpen) return null;
 
+    const handleWebFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+            void showAlert('A imagem deve ter no máximo 5MB.', { title: 'Arquivo muito grande', variant: 'danger' });
+            return;
+        }
+        if (file.type && !file.type.startsWith('image/')) {
+            void showAlert('Selecione um arquivo de imagem válido.', { title: 'Formato inválido', variant: 'danger' });
+            return;
+        }
+        clearPreview();
+        setSelectedFile(file);
+        setPreviewUrl(URL.createObjectURL(file));
+    };
+
     const takePhoto = async () => {
+        if (!Capacitor.isNativePlatform()) {
+            webFileInputRef.current?.click();
+            return;
+        }
         try {
             triggerHaptic();
-
             const photo = await Camera.getPhoto({
                 quality: 90,
                 allowEditing: true,
@@ -35,17 +83,24 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
             });
 
             if (photo.webPath) {
+                clearPreview();
                 setPreviewUrl(photo.webPath);
             }
-        } catch (e) {
-            console.warn('Camera failed:', e);
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (!msg.toLowerCase().includes('cancel')) {
+                void showAlert('Não foi possível abrir a câmera. Verifique as permissões.', { title: 'Erro na câmera', variant: 'danger' });
+            }
         }
     };
 
     const pickFromGallery = async () => {
+        if (!Capacitor.isNativePlatform()) {
+            webFileInputRef.current?.click();
+            return;
+        }
         try {
             triggerHaptic();
-
             const photo = await Camera.getPhoto({
                 quality: 90,
                 allowEditing: true,
@@ -54,10 +109,14 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
             });
 
             if (photo.webPath) {
+                clearPreview();
                 setPreviewUrl(photo.webPath);
             }
-        } catch (e) {
-            console.warn('Gallery pick failed:', e);
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (!msg.toLowerCase().includes('cancel')) {
+                void showAlert('Não foi possível acessar a galeria. Verifique as permissões.', { title: 'Erro na galeria', variant: 'danger' });
+            }
         }
     };
 
@@ -68,7 +127,6 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
         triggerHaptic();
 
         try {
-            // Get current user
             const currentUser = getUserProfile();
             if (!currentUser || currentUser.id.startsWith('guest_')) {
                 void showAlert('Você precisa estar logado para postar stories.', { title: 'Login necessário' });
@@ -76,15 +134,23 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                 return;
             }
 
-            // Convert webPath to File for upload
-            const response = await fetch(previewUrl);
-            const blob = await response.blob();
-            const file = new File([blob], `story_${Date.now()}.jpg`, { type: 'image/jpeg' });
+            let fileToUpload = selectedFile;
+            if (!fileToUpload) {
+                const response = await fetch(previewUrl);
+                const blob = await response.blob();
+                if (blob.size > 5 * 1024 * 1024) {
+                    void showAlert('A imagem deve ter no máximo 5MB.', { title: 'Arquivo muito grande', variant: 'danger' });
+                    setIsUploading(false);
+                    return;
+                }
+                const mime = blob.type || 'image/jpeg';
+                const ext = mime.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+                fileToUpload = new File([blob], `story_${Date.now()}.${ext}`, { type: mime });
+            }
 
-            // Upload to Appwrite Storage
-            const photoUrl = await uploadFile(file);
+            // Upload to Supabase Storage
+            const photoUrl = await uploadFile(fileToUpload);
 
-            // Save story metadata to database
             const success = await createStory(
                 currentUser.id,
                 currentUser.name,
@@ -110,26 +176,36 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
     };
 
     const handleClose = () => {
-        setPreviewUrl(null);
+        clearPreview();
         onClose();
     };
 
     return (
-        <div className="fixed inset-0 z-[9999] bg-black flex flex-col">
+        <div role="dialog" aria-modal="true" aria-label="Publicar story" className="fixed inset-0 z-[9999] bg-black flex flex-col">
+            <input
+                ref={webFileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleWebFilePick}
+            />
+
             {/* Header */}
             <div className="absolute top-0 left-0 right-0 z-50 px-4 pb-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] bg-gradient-to-b from-black/80 to-transparent">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                     <button
+                        type="button"
+                        aria-label="Fechar câmera de story"
                         onClick={handleClose}
-                        className="w-10 h-10 rounded-full bg-white/10 backdrop-blur flex items-center justify-center text-white"
+                        className="w-10 h-10 shrink-0 rounded-full bg-white/10 backdrop-blur flex items-center justify-center text-white"
                     >
                         <i className="fas fa-times"></i>
                     </button>
-                    <div className="text-center">
-                        <p className="text-white font-black text-sm">{locationName}</p>
+                    <div className="text-center min-w-0 flex-1">
+                        <p className="text-white font-black text-sm truncate">{locationName}</p>
                         <p className="text-white/60 text-xs">Story • Expira em 6h</p>
                     </div>
-                    <div className="w-10"></div>
+                    <div className="w-10 shrink-0"></div>
                 </div>
             </div>
 
@@ -138,7 +214,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                 {previewUrl ? (
                     <img
                         src={previewUrl}
-                        alt="Preview"
+                        alt="Preview do story"
                         className="max-w-full max-h-full object-contain"
                     />
                 ) : (
@@ -154,12 +230,14 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                 {previewUrl ? (
                     <div className="flex gap-3">
                         <button
-                            onClick={() => setPreviewUrl(null)}
+                            type="button"
+                            onClick={clearPreview}
                             className="flex-1 bg-white/10 backdrop-blur text-white font-black py-4 rounded-2xl"
                         >
                             Refazer
                         </button>
                         <button
+                            type="button"
                             onClick={postStory}
                             disabled={isUploading}
                             className="flex-1 bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white font-black py-4 rounded-2xl disabled:opacity-50"
@@ -174,6 +252,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                 ) : (
                     <div className="flex gap-3">
                         <button
+                            type="button"
                             onClick={pickFromGallery}
                             className="flex-1 bg-white/10 backdrop-blur text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2"
                         >
@@ -181,6 +260,7 @@ export const StoryCamera: React.FC<StoryCameraProps> = ({
                             Galeria
                         </button>
                         <button
+                            type="button"
                             onClick={takePhoto}
                             className="flex-1 bg-gradient-to-r from-dirole-primary to-dirole-secondary text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2"
                         >

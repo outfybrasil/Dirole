@@ -94,17 +94,17 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({ location, currentUser,
       return;
     }
 
-    const review: Review = {
+    const review: Review & { isOpen?: boolean } = {
       userId: currentUser?.id || '',
       userName: currentUser?.name || 'Anônimo',
       userAvatar: currentUser?.avatar || '👻',
       locationId: location.id,
-      // SIMPLIFIED DATA MODEL:
       price,
       crowd,
       gender: 0,
       vibe,
       comment,
+      isOpen: isOpenStatus,
       createdAt: new Date()
     };
 

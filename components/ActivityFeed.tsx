@@ -23,12 +23,31 @@ const formatTimeAgo = (date: Date) => {
 export const ActivityFeed: React.FC = () => {
     const [items, setItems] = useState<LiveActivityItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [hasError, setHasError] = useState(false);
+
+    const loadActivity = () => {
+        setIsLoading(true);
+        setHasError(false);
+        return getRecentActivity(20)
+            .then((data) => {
+                setItems(data);
+            })
+            .catch(() => {
+                setHasError(true);
+            })
+            .finally(() => {
+                setIsLoading(false);
+            });
+    };
 
     useEffect(() => {
         let active = true;
         getRecentActivity(20)
             .then((data) => {
                 if (active) setItems(data);
+            })
+            .catch(() => {
+                if (active) setHasError(true);
             })
             .finally(() => {
                 if (active) setIsLoading(false);
@@ -41,6 +60,21 @@ export const ActivityFeed: React.FC = () => {
             <div className="flex flex-col items-center justify-center py-20 text-slate-400">
                 <i className="fas fa-circle-notch fa-spin text-2xl text-dirole-primary mb-3"></i>
                 <p className="text-xs font-bold uppercase tracking-widest">Carregando pulso da cidade...</p>
+            </div>
+        );
+    }
+
+    if (hasError) {
+        return (
+            <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
+                <p className="text-sm font-bold text-slate-300 mb-3">Não foi possível carregar o feed ao vivo.</p>
+                <button
+                    type="button"
+                    onClick={() => { void loadActivity(); }}
+                    className="px-5 py-2.5 rounded-xl bg-dirole-primary text-white text-xs font-black uppercase tracking-wider"
+                >
+                    Tentar novamente
+                </button>
             </div>
         );
     }

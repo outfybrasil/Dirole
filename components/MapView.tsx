@@ -6,45 +6,33 @@ import { Location, MapBounds } from '../types';
 import { INITIAL_CENTER, LOCATION_ICONS, getHeatmapIntensity } from '../constants';
 import { triggerHaptic } from '../services/mockService';
 
-// Fix for default Leaflet marker icons in React
-const DefaultIcon = L.icon({
-  iconUrl: 'https://unpkg.com/leaflet@1.7.1/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.7.1/dist/images/marker-shadow.png',
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-});
-L.Marker.prototype.options.icon = DefaultIcon;
+// Real memoized icon cache keyed by visual state to prevent recreating DOM strings on every render
+const ICON_CACHE = new Map<string, L.DivIcon>();
 
-// Memoized icon creation to prevent lag
 const createCustomIcon = (location: Location, hasStories: boolean = false) => {
   const { avgCrowd, avgVibe, lastUpdated } = location.stats;
   const intensity = getHeatmapIntensity(avgCrowd, avgVibe, lastUpdated);
 
   const iconClass = LOCATION_ICONS[location.type] || 'fa-map-pin';
+  const cacheKey = `${iconClass}|${location.verified ? 'v' : 'u'}|${hasStories ? 's' : 'n'}|${intensity.pulse ? 'p' : 'f'}|${intensity.border}|${intensity.glow}`;
+  const cached = ICON_CACHE.get(cacheKey);
+  if (cached) return cached;
 
-  // Unverified Visuals
   const borderClass = location.verified ? 'border-2 border-white' : 'border-2 border-dashed border-slate-400 opacity-90';
   const bgClass = location.verified ? 'bg-slate-900' : 'bg-slate-800';
 
-  // Story Ring (purple pulsating ring)
   const storyRing = hasStories
-    ? `<div class="absolute -inset-4 rounded-full border-4 border-purple-500 opacity-80 animate-pulse z-0"></div>
-       <div class="absolute -inset-3 rounded-full bg-purple-500/30 blur-md z-0"></div>`
+    ? `<div class="absolute -inset-3 rounded-full border-2 border-purple-500 opacity-90 animate-pulse z-0"></div>`
     : '';
 
-  // Heatmap Glow & Pulse
   const pulseHtml = intensity.pulse
-    ? `
-      <div class="absolute -inset-3 rounded-full opacity-70 blur-lg animate-pulse z-0" style="background: ${intensity.glow};"></div>
-      <div class="absolute -inset-1 rounded-full bg-white/20 animate-ping z-0 opacity-40"></div>
-    `
-    : `<div class="absolute -inset-2 rounded-full opacity-40 blur-md z-0" style="background: ${intensity.glow};"></div>`;
+    ? `<div class="absolute -inset-2 rounded-full opacity-60 blur-md animate-pulse z-0" style="background: ${intensity.glow};"></div>`
+    : `<div class="absolute -inset-1.5 rounded-full opacity-35 blur-sm z-0" style="background: ${intensity.glow};"></div>`;
 
-  // Dynamic size for hot spots
   const sizeClass = intensity.pulse ? 'w-10 h-10' : 'w-8 h-8';
   const iconSizeClass = intensity.pulse ? 'text-base' : 'text-sm';
 
-  return L.divIcon({
+  const icon = L.divIcon({
     className: 'custom-pin',
     html: `
         <div class="relative ${sizeClass}">
@@ -60,6 +48,10 @@ const createCustomIcon = (location: Location, hasStories: boolean = false) => {
     iconAnchor: intensity.pulse ? [20, 40] : [16, 32],
     popupAnchor: [0, intensity.pulse ? -40 : -32]
   });
+
+  if (ICON_CACHE.size > 200) ICON_CACHE.clear();
+  ICON_CACHE.set(cacheKey, icon);
+  return icon;
 };
 
 interface MapViewProps {
@@ -130,7 +122,7 @@ const MapEventHandler = ({ onRegionChange }: { onRegionChange?: (c: { lat: numbe
   return null;
 }
 
-const EMPTY_OBJ = {};
+const EMPTY_OBJ: Record<string, number> = {};
 const USER_PIN_ICON = L.divIcon({
   className: 'user-pin',
   html: `<div class="w-4 h-4 rounded-full bg-blue-500 border-2 border-white shadow-lg pulse-ring"></div>`,
@@ -158,6 +150,7 @@ export const MapView = React.memo<MapViewProps>(({
       <Marker
         key={loc.id}
         position={[loc.latitude, loc.longitude]}
+        title={loc.name}
         // @ts-ignore
         icon={createCustomIcon(loc, hasStories)}
         eventHandlers={{
@@ -193,8 +186,9 @@ export const MapView = React.memo<MapViewProps>(({
 
         <TileLayer
           // @ts-ignore
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+          subdomains="abcd"
           maxZoom={19}
         />
 
@@ -232,7 +226,7 @@ export const MapView = React.memo<MapViewProps>(({
       </MapContainer>
 
       {gpsStatus === 'searching' && !userLocation && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-[#0f0518]/85 text-white text-xs font-semibold px-4 py-2 rounded-full z-[400] backdrop-blur-md border border-white/15 shadow-xl flex items-center gap-2">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-[#0f0518]/85 text-white text-xs font-semibold px-4 py-2 rounded-full z-[400] backdrop-blur-md border border-white/15 shadow-xl flex items-center gap-2 pointer-events-none">
           <span className="w-2 h-2 rounded-full bg-dirole-primary animate-ping"></span>
           Buscando GPS...
         </div>

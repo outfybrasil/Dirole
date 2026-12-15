@@ -127,6 +127,62 @@ jobs:
               bg.write_text(txt, encoding="utf-8")
           EOF
 
+      - name: Enable R8/ProGuard DEX Optimization & Android 15+ Edge-to-Edge
+        run: |
+          python3 - << 'EOF'
+          import re
+          from pathlib import Path
+
+          # 1. Enable R8 minification, obfuscation, and resource shrinking in release buildType
+          bg = Path("android/app/build.gradle")
+          if bg.exists():
+              txt = bg.read_text(encoding="utf-8")
+              txt = re.sub(r"minifyEnabled\s+false", "minifyEnabled true\n            shrinkResources true", txt)
+              txt = txt.replace(
+                  "proguard-android.txt",
+                  "proguard-android-optimize.txt"
+              )
+              bg.write_text(txt, encoding="utf-8")
+
+          # 2. Add Capacitor-safe ProGuard rules so R8 obfuscates app/library DEX safely (>25%)
+          pg = Path("android/app/proguard-rules.pro")
+          capacitor_rules = """
+          # Keep Capacitor bridge, plugins, and WebView JS interfaces
+          -keep class com.getcapacitor.** { *; }
+          -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+          -keepclassmembers class * {
+              @com.getcapacitor.PluginMethod <methods>;
+              @android.webkit.JavascriptInterface <methods>;
+          }
+          -keep class com.dirole.app.MainActivity { *; }
+          """
+          existing_pg = pg.read_text(encoding="utf-8") if pg.exists() else ""
+          if "com.getcapacitor.**" not in existing_pg:
+              pg.write_text(existing_pg + "\n" + capacitor_rules.strip() + "\n", encoding="utf-8")
+
+          # 3. Remove deprecated Android 15+ edge-to-edge XML style attributes
+          for style_file in Path("android/app/src/main/res").rglob("styles.xml"):
+              stxt = style_file.read_text(encoding="utf-8")
+              stxt = re.sub(r'\s*<item name="android:(statusBarColor|navigationBarColor|windowLayoutInDisplayCutoutMode)">[^<]*</item>', '', stxt)
+              style_file.write_text(stxt, encoding="utf-8")
+
+          # 4. Enable modern androidx.activity.EdgeToEdge in MainActivity
+          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
+              mtxt = ma.read_text(encoding="utf-8")
+              if "EdgeToEdge.enable(this)" not in mtxt:
+                  mtxt = mtxt.replace(
+                      "import com.getcapacitor.BridgeActivity;",
+                      "import android.os.Bundle;\nimport androidx.activity.EdgeToEdge;\nimport com.getcapacitor.BridgeActivity;"
+                  )
+                  mtxt = re.sub(
+                      r"(public class MainActivity extends BridgeActivity\s*\{)",
+                      r"\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        EdgeToEdge.enable(this);\n        super.onCreate(savedInstanceState);\n    }\n",
+                      mtxt,
+                      count=1
+                  )
+                  ma.write_text(mtxt, encoding="utf-8")
+          EOF
+
       - name: Set versionCode and versionName
         run: |
           VERSION_NAME="${{ github.event.inputs.version_name }}"
@@ -174,6 +230,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.dirole.app
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
           tracks: ${{ github.event.inputs.track || 'alpha' }}
           status: completed
           whatsNewDirectory: distribution/whatsnew

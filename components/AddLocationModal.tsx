@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { LocationType, User } from '../types';
-import { createLocation, triggerHaptic, uploadFile } from '../services/mockService';
+import { createLocation, requestBusinessClaim, triggerHaptic, uploadFile } from '../services/mockService';
 import { showAlert } from '../services/dialogService';
 import { LOCATION_ICONS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -111,16 +111,26 @@ export const AddLocationModal: React.FC<AddLocationModalProps> = ({
         imageUrl: finalImageUrl || `https://images.unsplash.com/photo-1572116469696-31de0f17cc34?q=80&w=400&auto=format&fit=crop`
       };
 
-      if (isOwner && currentUser) {
-        locationData.isOfficial = true;
-        locationData.ownerId = currentUser.id;
+      const isAuthenticatedUser = Boolean(currentUser && !currentUser.id.startsWith('guest_'));
+
+      if (isOwner && isAuthenticatedUser) {
         locationData.cnpj = cnpj.replace(/\D/g, '');
-        locationData.officialDescription = description;
-        locationData.instagram = instagram;
-        locationData.whatsapp = whatsapp;
       }
 
-      await createLocation(locationData);
+      const created = await createLocation(locationData);
+      if (isOwner && isAuthenticatedUser && currentUser) {
+        const claimCreated = await requestBusinessClaim(created.id, currentUser.id, {
+          cnpj: cnpj.replace(/\D/g, ''),
+          description,
+          instagram,
+          whatsapp,
+        });
+        if (!claimCreated) {
+          void showAlert('O local foi cadastrado, mas não conseguimos enviar a solicitação de verificação. Você pode tentar reivindicá-lo pela página do local.', { title: 'Solicitação não enviada', variant: 'danger' });
+        }
+      } else if (isOwner) {
+        void showAlert('Faça login com uma conta cadastrada para enviar os dados de verificação do estabelecimento.', { title: 'Login necessário' });
+      }
 
       onSuccess();
       onClose();

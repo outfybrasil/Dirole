@@ -45,12 +45,13 @@ export const ClaimBusinessModal: React.FC<ClaimBusinessModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      await requestBusinessClaim(location.id, currentUser.id, {
+      const submitted = await requestBusinessClaim(location.id, currentUser.id, {
         description,
         instagram,
         whatsapp,
         cnpj
       });
+      if (!submitted) throw new Error('Não foi possível enviar a solicitação.');
       onSuccess();
       onClose();
     } catch (err) {

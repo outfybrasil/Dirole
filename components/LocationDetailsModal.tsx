@@ -39,6 +39,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
 }) => {
     const [activeTab, setActiveTab] = useState<TabType>('overview');
     const [hasVoted, setHasVoted] = useState(false);
+    const [hasVerified, setHasVerified] = useState(false);
     const [reviews, setReviews] = useState<Review[]>([]);
     const [events, setEvents] = useState<LocationEvent[]>([]);
     const [gallery, setGallery] = useState<GalleryItem[]>([]);
@@ -73,6 +74,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
     }, [userLocation, location]);
 
     const isTooFar = distance !== null && distance > 300;
+    const canPostStory = Boolean(userLocation) && !isTooFar;
 
     useEffect(() => {
         if (isOpen && location) {
@@ -163,14 +165,14 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
         }
 
         triggerHaptic();
-        setHasVoted(true);
+        setHasVerified(true);
         try {
             const updated = await verifyLocation(location.id, user.id);
             if (!updated) {
-                setHasVoted(false);
+                setHasVerified(false);
             }
         } catch {
-            setHasVoted(false);
+            setHasVerified(false);
             onShowToast?.('Erro', 'Não foi possível validar o local agora.', 'error');
         }
     }
@@ -217,10 +219,11 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
             const success = await submitReview(review, location);
             if (success) {
                 setHasVoted(true);
-                // Refresh reviews to show the new vote (even if empty comment, it updates stats)
                 const newRevs = await getReviewsForLocation(location.id);
                 setReviews(newRevs);
             }
+        } catch {
+            onShowToast?.('Erro', 'Não foi possível registrar seu voto agora.', 'error');
         } finally {
             setIsVoting(false);
         }
@@ -385,7 +388,7 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                         <p className="text-xs font-bold text-yellow-500 mb-0.5">Local em Moderação</p>
                         <p className="text-[10px] text-slate-400">Este local foi criado recentemente pela comunidade.</p>
                     </div>
-                    {!hasVoted ? (
+                    {!hasVerified ? (
                         <button
                             onClick={handleVerify}
                             disabled={isTooFar}
@@ -595,6 +598,9 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                             } else {
                                 onShowToast?.('Erro no Envio', 'Não foi possível enviar a foto. Tente novamente.', 'error');
                             }
+                        } catch (uploadErr) {
+                            const msg = uploadErr instanceof Error ? uploadErr.message : 'Não foi possível enviar a foto. Tente novamente.';
+                            onShowToast?.('Erro no Envio', msg, 'error');
                         } finally {
                             setIsUploadingGallery(false);
                         }
@@ -933,11 +939,11 @@ export const LocationDetailsModal: React.FC<LocationDetailsModalProps> = ({
                             {onPostStory && (
                                 <button
                                     onClick={() => { triggerHaptic(); onPostStory(location); }}
-                                    disabled={isTooFar}
-                                    className={`flex-1 ${isTooFar ? 'bg-slate-800 text-slate-500 border-white/5 cursor-not-allowed grayscale' : 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-lg'} font-black py-3.5 rounded-xl active:scale-95 transition-all flex items-center justify-center gap-2 border border-white/10 text-[10px] uppercase tracking-wider`}
+                                    disabled={!canPostStory}
+                                    className={`flex-1 ${!canPostStory ? 'bg-slate-800 text-slate-500 border-white/5 cursor-not-allowed grayscale' : 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-lg'} font-black py-3.5 rounded-xl active:scale-95 transition-all flex items-center justify-center gap-2 border border-white/10 text-[10px] uppercase tracking-wider`}
                                 >
                                     <i className="fas fa-camera text-sm"></i>
-                                    {isTooFar ? 'Longe' : 'Postar Story'}
+                                    {!userLocation ? 'Ative o GPS' : isTooFar ? 'Longe' : 'Postar Story'}
                                 </button>
                             )}
 

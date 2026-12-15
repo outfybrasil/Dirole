@@ -61,8 +61,8 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
 
               {/* VIP/BOMBANDO Badge */}
               {loc.stats.avgVibe > 2.3 && (
-                <div className="absolute -right-8 top-6 rotate-45 bg-gradient-to-r from-dirole-primary to-dirole-secondary px-10 py-1 shadow-2xl z-20">
-                  <span className="text-[8px] font-black text-white uppercase tracking-[0.2em]">HIT!</span>
+                <div className="absolute bottom-3 left-4 bg-gradient-to-r from-dirole-primary to-dirole-secondary px-3 py-1 rounded-full shadow-2xl z-20">
+                  <span className="text-[9px] font-black text-white uppercase tracking-[0.2em]">🔥 HIT!</span>
                 </div>
               )}
 
@@ -94,7 +94,7 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
                     </p>
                     <span className="w-1 h-1 rounded-full bg-slate-700"></span>
                     <p className="text-[10px] font-black text-dirole-secondary tracking-widest uppercase">
-                      {loc.distance ? `${(loc.distance / 1000).toFixed(1)} km` : '...'}
+                      {typeof loc.distance === 'number' && Number.isFinite(loc.distance) ? `${(loc.distance / 1000).toFixed(1)} km` : '...'}
                     </p>
                   </div>
                 </div>
@@ -113,7 +113,7 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
                     Movimento
                   </span>
                   <span className="text-[10px] font-black text-white px-2 py-0.5 rounded-lg bg-dirole-primary/20 border border-dirole-primary/30">
-                    {loc.stats.avgCrowd > 2.3 ? 'Lotado' : loc.stats.avgCrowd > 1.6 ? 'Movimentado' : 'Tranquilo'}
+                    {loc.stats.avgCrowd <= 0 ? 'Sem dados' : loc.stats.avgCrowd > 2.3 ? 'Lotado' : loc.stats.avgCrowd > 1.6 ? 'Movimentado' : 'Tranquilo'}
                   </span>
                 </div>
                 <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden flex gap-0.5 p-[1px]">
@@ -133,8 +133,8 @@ export const ListView: React.FC<ListViewProps> = ({ locations, onCheckIn, favori
                   <span className="text-[10px] tracking-widest uppercase">CHECK-IN</span>
                 </button>
                 <div className="w-14 h-14 bg-white/5 backdrop-blur-md rounded-2xl flex flex-col items-center justify-center border border-white/10 group-hover:border-dirole-secondary/30 transition-colors">
-                  <span className="text-white font-black text-sm mb-[-2px]">{'$'.repeat(Math.max(1, Math.min(3, Math.round(loc.stats.avgPrice || 1))))}</span>
-                  <span className="text-[7px] font-black text-slate-500 uppercase tracking-tighter">Preço</span>
+                  <span className="text-white font-black text-sm mb-[-2px]">{loc.stats.avgPrice > 0 ? '$'.repeat(Math.max(1, Math.min(3, Math.round(loc.stats.avgPrice)))) : '—'}</span>
+                  <span className="text-[7px] font-black text-slate-400 uppercase tracking-tighter">Preço</span>
                 </div>
               </div>
             </div>

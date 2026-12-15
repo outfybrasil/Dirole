@@ -9,19 +9,29 @@ import { AppDialogHost } from './components/AppDialogHost';
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isEmailUnverified, setIsEmailUnverified] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState('');
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
-  // GLOBAL AUTH CHECK + REALTIME AUTH STATE LISTENER (handles OAuth PKCE callbacks)
+  // GLOBAL AUTH CHECK + SINGLE REALTIME AUTH STATE LISTENER (handles OAuth PKCE & PASSWORD_RECOVERY)
   useEffect(() => {
     let isMounted = true;
 
-    const syncFromSession = async (authUser: { id: string; email?: string; user_metadata?: any }) => {
+    const syncFromSession = async (authUser: { id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> }) => {
+      const meta = authUser.user_metadata || {};
       const synced = await syncUserProfile(authUser.id, {
         email: authUser.email || '',
-        name: authUser.user_metadata?.name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Usuário',
-        avatar: authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture,
+        name: (meta.name as string) || (meta.full_name as string) || authUser.email?.split('@')[0] || 'Usuário',
+        nickname: meta.nickname as string | undefined,
+        avatar: (meta.avatar as string) || (meta.avatar_url as string) || (meta.picture as string),
+        gender: meta.gender as string | undefined,
+        age: meta.age as string | undefined,
       });
-      if (synced && isMounted) {
-        setUser(synced);
+      if (isMounted) {
+        if (synced) setUser(synced);
+        const unverified = !authUser.email_confirmed_at;
+        setIsEmailUnverified(unverified);
+        if (unverified) setVerificationEmail(authUser.email || '');
       }
       // Clean OAuth query params (?code=...) after successful login
       if (window.location.search.includes('code=')) {
@@ -31,7 +41,12 @@ function App() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
-      if (session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+        setIsLoading(false);
+        return;
+      }
+      if (session?.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED')) {
         const authUser = session.user;
         // Defer DB queries outside onAuthStateChange callback to avoid Supabase auth lock deadlocks
         setTimeout(async () => {
@@ -41,6 +56,8 @@ function App() {
         }, 0);
       } else if (event === 'SIGNED_OUT') {
         setUser(null);
+        setIsEmailUnverified(false);
+        setIsPasswordRecovery(false);
         localStorage.removeItem('dirole_user_profile');
         if (isMounted) setIsLoading(false);
       }
@@ -48,6 +65,10 @@ function App() {
 
     const initAuth = async () => {
       try {
+        if (window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery')) {
+          setIsPasswordRecovery(true);
+        }
+
         const localProfile = getUserProfile();
         if (localProfile && isMounted) setUser(localProfile);
 
@@ -56,12 +77,13 @@ function App() {
           return;
         }
 
-        // Wait briefly if OAuth PKCE ?code= is currently being exchanged by Supabase
         const isOAuthCallback = window.location.search.includes('code=') || window.location.hash.includes('access_token=');
         const session = await getCurrentSession({ throwOnNetworkError: true });
         if (!isMounted) return;
 
         if (session) {
+          setIsEmailUnverified(!session.emailVerification);
+          if (!session.emailVerification) setVerificationEmail(session.email);
           const synced = await syncUserProfile(session.userId, {
             email: session.email,
             name: session.name,
@@ -69,6 +91,7 @@ function App() {
           if (synced && isMounted) setUser(synced);
         } else if (!isOAuthCallback) {
           setUser(null);
+          setIsEmailUnverified(false);
           localStorage.removeItem('dirole_user_profile');
         }
       } catch (e) {
@@ -93,13 +116,17 @@ function App() {
     );
   }
 
-  // Native / Mobile View
-  // We pass 'user' if we have it, otherwise MobileLayout handles the AuthFlow
   return (
     <>
       <OfflineBanner />
       <AppDialogHost />
-      <MobileLayout preloadedUser={user} />
+      <MobileLayout
+        preloadedUser={user}
+        initialEmailUnverified={isEmailUnverified}
+        initialVerificationEmail={verificationEmail}
+        isPasswordRecovery={isPasswordRecovery}
+        onPasswordRecoveryComplete={() => setIsPasswordRecovery(false)}
+      />
     </>
   );
 }

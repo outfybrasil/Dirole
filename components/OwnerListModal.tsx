@@ -20,7 +20,20 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        if (!isOpen || !currentUser) return;
+        if (!isOpen) return;
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [isOpen, onClose]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        if (!currentUser) {
+            setIsLoading(false);
+            return;
+        }
         let active = true;
         setIsLoading(true);
         getLocationsByUser(currentUser.id)
@@ -39,9 +52,9 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[600] flex items-end sm:items-center justify-center pointer-events-none">
+        <div role="dialog" aria-modal="true" aria-labelledby="owner-list-title" className="fixed inset-0 z-[600] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] pointer-events-auto transition-opacity" onClick={onClose}></div>
-            <div className="bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col h-[80vh] sm:h-[70vh] relative isolate">
+            <div className="bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col h-[80dvh] sm:h-[70dvh] relative isolate">
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
                 <div className="p-8 pb-4 flex justify-between items-center border-b border-white/5 relative z-10 shrink-0 mt-4">
@@ -50,7 +63,7 @@ const OwnerListModal: React.FC<OwnerListModalProps> = ({
                             <i className="fas fa-crown"></i>
                         </div>
                         <div>
-                            <h2 className="text-xl font-black text-white uppercase tracking-wider">Meus Negócios</h2>
+                            <h2 id="owner-list-title" className="text-xl font-black text-white uppercase tracking-wider">Meus Negócios</h2>
                             <p className="text-[10px] text-yellow-500 font-black uppercase tracking-widest mt-0.5">Painel do Proprietário</p>
                         </div>
                     </div>

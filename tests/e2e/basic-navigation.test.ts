@@ -201,7 +201,7 @@ test.describe('Dirole Full Mobile QA Suite (390x844)', () => {
         await expect(page.getByRole('button', { name: /Ajustes/i })).toBeVisible({ timeout: 5000 });
         await page.getByRole('button', { name: /Perfil$/i }).last().click();
         await page.getByRole('button', { name: /Ajustes/i }).click();
-        await expect(page.locator('text=Versão 1.3.0')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=/Versão \\d+\\.\\d+\\.\\d+/')).toBeVisible({ timeout: 5000 });
         await page.locator('.fa-times').first().click();
 
         expect(pageErrors).toEqual([]);

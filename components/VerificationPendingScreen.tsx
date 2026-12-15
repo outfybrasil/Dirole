@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { sendVerificationEmail, signOut } from '../services/authService';
 import { triggerHaptic } from '../services/mockService';
 
@@ -7,22 +7,31 @@ interface VerificationPendingScreenProps {
     onVerified: () => void;
 }
 
-export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps> = ({ email }) => {
+export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps> = ({ email, onVerified }) => {
     const [isLoading, setIsLoading] = useState(false);
+    const [cooldown, setCooldown] = useState(0);
     const [message, setMessage] = useState<string | null>(null);
     const [messageType, setMessageType] = useState<'success' | 'error'>('success');
 
+    useEffect(() => {
+        if (cooldown <= 0) return;
+        const timer = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+        return () => clearInterval(timer);
+    }, [cooldown]);
+
     const handleResend = async () => {
+        if (cooldown > 0 || isLoading) return;
         setIsLoading(true);
         triggerHaptic();
         try {
-            await sendVerificationEmail();
+            await sendVerificationEmail(email);
             setMessageType('success');
             setMessage("E-mail reenviado com sucesso! Verifique sua caixa de entrada.");
+            setCooldown(60);
         } catch (error) {
             console.error(error);
             setMessageType('error');
-            setMessage("Erro ao reenviar e-mail. Tente novamente mais tarde.");
+            setMessage(error instanceof Error ? error.message : "Erro ao reenviar e-mail. Tente novamente mais tarde.");
         } finally {
             setIsLoading(false);
         }
@@ -46,7 +55,7 @@ export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps>
                 <p className="text-slate-400 text-sm mb-6 leading-relaxed">
                     Para acessar o Dirole, você precisa verificar seu e-mail.<br />
                     Enviamos um link para:<br />
-                    <span className="text-white font-bold block mt-1 text-lg">{email}</span>
+                    <span className="text-white font-bold block mt-1 text-base break-all">{email || 'seu e-mail cadastrado'}</span>
                 </p>
 
                 {message && (
@@ -57,23 +66,32 @@ export const VerificationPendingScreen: React.FC<VerificationPendingScreenProps>
 
                 <div className="space-y-3">
                     <button
-                        onClick={() => window.location.reload()}
+                        type="button"
+                        onClick={onVerified}
                         className="w-full bg-dirole-primary hover:bg-dirole-primary/80 text-white font-bold py-3 rounded-xl shadow-lg transition-all active:scale-95"
                     >
                         Já verifiquei!
                     </button>
 
                     <button
+                        type="button"
                         onClick={handleResend}
-                        disabled={isLoading}
+                        disabled={isLoading || cooldown > 0}
                         className="w-full bg-white/5 border border-white/10 hover:bg-white/10 text-white font-bold py-3 rounded-xl transition-all disabled:opacity-50"
                     >
-                        {isLoading ? <i className="fas fa-circle-notch fa-spin"></i> : 'Reenviar E-mail'}
+                        {isLoading ? (
+                            <i className="fas fa-circle-notch fa-spin"></i>
+                        ) : cooldown > 0 ? (
+                            `Reenviar em ${cooldown}s`
+                        ) : (
+                            'Reenviar E-mail'
+                        )}
                     </button>
 
                     <button
+                        type="button"
                         onClick={handleLogout}
-                        className="w-full text-slate-500 text-xs py-2 hover:text-white transition-colors"
+                        className="w-full text-slate-400 text-xs py-2 hover:text-white transition-colors"
                     >
                         Sair / Trocar Conta
                     </button>

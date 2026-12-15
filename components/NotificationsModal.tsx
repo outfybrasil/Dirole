@@ -42,6 +42,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         return () => { active = false; };
     }, [isOpen, currentUser.id, onCountChange]);
 
+    const friendCountRef = React.useRef(0);
+    const inviteCountRef = React.useRef(0);
+    friendCountRef.current = friendRequests.length;
+    inviteCountRef.current = invites.length;
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [isOpen, onClose]);
+
     const handleInviteAction = async (inviteId: string, status: 'accepted' | 'declined') => {
         if (processingIds.has(inviteId)) return;
         setProcessingIds(prev => new Set(prev).add(inviteId));
@@ -49,9 +63,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         try {
             const success = await updateInviteStatus(inviteId, status);
             if (success) {
-                const nextInvites = invites.filter(i => i.id !== inviteId);
-                setInvites(nextInvites);
-                onCountChange?.(nextInvites.length + friendRequests.length);
+                setInvites(prev => {
+                    const next = prev.filter(i => i.id !== inviteId);
+                    onCountChange?.(next.length + friendCountRef.current);
+                    return next;
+                });
             }
         } catch (e) {
             console.error(e);
@@ -71,10 +87,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
         try {
             const success = await respondToFriendRequest(friendshipId, accept);
             if (success) {
-                const nextRequests = friendRequests.filter(f => f.friendshipId !== friendshipId);
-                setFriendRequests(nextRequests);
-                onCountChange?.(invites.length + nextRequests.length);
+                setFriendRequests(prev => {
+                    const next = prev.filter(f => f.friendshipId !== friendshipId);
+                    onCountChange?.(inviteCountRef.current + next.length);
+                    return next;
+                });
             }
+        } catch (e) {
+            console.error('[Notifications] Failed to respond to friend request:', e);
         } finally {
             setProcessingIds(prev => {
                 const next = new Set(prev);
@@ -87,15 +107,15 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[600] flex items-end sm:items-center justify-center pointer-events-none">
+        <div role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" className="fixed inset-0 z-[600] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}></div>
-            <div className="relative bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col max-h-[85vh] overflow-hidden">
+            <div className="relative bg-[#0f0518] w-full max-w-lg rounded-t-[2.5rem] sm:rounded-[2rem] border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pointer-events-auto animate-slide-up flex flex-col max-h-[85dvh] overflow-hidden">
 
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1 bg-white/20 rounded-full z-50"></div>
 
                 <div className="p-8 pt-10 pb-4 flex items-start justify-between">
                     <div>
-                        <h2 className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Radar Social</h2>
+                        <h2 id="notifications-modal-title" className="text-2xl font-black text-white leading-tight tracking-tight uppercase italic">Radar Social</h2>
                         <div className="flex items-center gap-2 mt-1">
                             <div className="w-1.5 h-1.5 rounded-full bg-dirole-primary animate-pulse"></div>
                             <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
@@ -130,7 +150,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-8 pb-10 space-y-4 custom-scrollbar">
+                <div className="flex-1 overflow-y-auto px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-4 custom-scrollbar">
                     {isLoading ? (
                         <div className="py-20 text-center">
                             <div className="w-8 h-8 border-2 border-dirole-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
@@ -188,7 +208,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <h4 className="text-white font-black text-sm uppercase tracking-tight leading-none mb-1 truncate">{user.name}</h4>
-                                        <span className="text-[9px] font-black text-dirole-secondary uppercase tracking-widest">LVL {user.level}</span>
+                                        <span className="text-[9px] font-black text-dirole-secondary uppercase tracking-widest">Nível {user.level}</span>
                                     </div>
                                     <div className="flex gap-2">
                                         <button

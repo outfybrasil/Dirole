@@ -151,7 +151,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         const trimmedName = name.trim();
         const trimmedNickname = nickname.trim();
 
-        if (!trimmedName || isSaving) return;
+        if (!trimmedName || !trimmedNickname || isSaving) {
+            if (!trimmedNickname && onShowToast) {
+                onShowToast('Informe um apelido válido.', 'error');
+            }
+            return;
+        }
 
         setIsSaving(true);
         triggerHaptic();
@@ -161,14 +166,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
             // 1. Upload do Avatar se for um caminho local (web blob ou Capacitor webPath)
             const isLocalPath = /^(blob:|file:|capacitor:|https?:\/\/localhost\/_capacitor_file_)/i.test(avatar);
-            if (isLocalPath && currentUser && !currentUser.id.startsWith('guest_')) {
-                try {
-                    const uploadedUrl = await uploadAvatar(currentUser.id, avatar);
-                    if (uploadedUrl) finalAvatar = uploadedUrl;
-                } catch (upErr) {
-                    console.warn("[Profile] Falha no upload do avatar:", upErr);
-                    finalAvatar = currentUser.avatar || '😎';
-                    if (onShowToast) onShowToast("Não foi possível enviar a foto; mantivemos o avatar anterior.", 'error');
+            if (isLocalPath) {
+                if (currentUser && !currentUser.id.startsWith('guest_')) {
+                    try {
+                        const uploadedUrl = await uploadAvatar(currentUser.id, avatar);
+                        if (uploadedUrl) finalAvatar = uploadedUrl;
+                    } catch (upErr) {
+                        console.warn("[Profile] Falha no upload do avatar:", upErr);
+                        finalAvatar = currentUser.avatar || '😎';
+                        if (onShowToast) onShowToast("Não foi possível enviar a foto; mantivemos o avatar anterior.", 'error');
+                    }
+                } else {
+                    // Guests cannot upload to Storage; avoid saving ephemeral blob: URLs to localStorage
+                    finalAvatar = currentUser?.avatar && !currentUser.avatar.startsWith('blob:') ? currentUser.avatar : '😎';
+                    if (onShowToast) onShowToast("Faça login para usar foto personalizada; visitantes usam emojis.", 'info');
                 }
             }
 
@@ -226,10 +237,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         try {
             if (currentUser && !currentUser.id.startsWith('guest_')) {
                 await deleteCurrentAccount();
+            } else {
+                localStorage.removeItem('dirole_user_profile');
             }
-            localStorage.removeItem('dirole_user_profile');
-            await signOut();
-            if (onLogout) onLogout();
+            if (onLogout) {
+                onLogout();
+            } else {
+                window.location.reload();
+            }
             onClose();
         } catch (e: any) {
             console.error("Delete account flow failed:", e);
@@ -568,7 +583,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                             )}
 
                                             <div className="p-6 border-t border-white/5 bg-black/20">
-                                                <p className="text-[9px] font-black text-slate-700 uppercase tracking-widest text-center mb-4 italic">Versão 1.3.0</p>
+                                                <p className="text-[9px] font-black text-slate-700 uppercase tracking-widest text-center mb-4 italic">Versão {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.3.6'}</p>
 
                                                 {isGuest ? (
                                                     <button

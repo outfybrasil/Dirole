@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import 'leaflet/dist/leaflet.css';
 import './index.css'; // Tailwind Imports
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -8,14 +9,20 @@ import { defineCustomElements } from '@ionic/pwa-elements/loader';
 // Logo após os imports
 defineCustomElements(window);
 
-// Global Error Handler for "Async Listener" and "Message Channel" noise
-const suppressError = (error: any) => {
-  const msg = (error?.message || error?.reason?.message || String(error)).toLowerCase();
+// Global Error Handler for known browser-extension & ResizeObserver noise
+const suppressError = (error: unknown) => {
+  const msg = String(
+    (error as { message?: string; reason?: { message?: string } })?.message ||
+    (error as { reason?: { message?: string } })?.reason?.message ||
+    error ||
+    ''
+  ).toLowerCase();
 
-  if (msg.includes('message channel closed') ||
-    msg.includes('asynchronous response') ||
-    msg.includes('resizeobserver')) {
-    return true; // Known browser extension / layout noise
+  if (
+    msg.includes('message channel closed before a response was received') ||
+    msg.includes('resizeobserver loop')
+  ) {
+    return true;
   }
   return false;
 };
@@ -52,9 +59,20 @@ if ('serviceWorker' in navigator) {
         }
       }).catch(() => {});
     } else {
-      // Production: Register Service Worker
+      // Production: Register Service Worker with update detection
       navigator.serviceWorker.register('/sw.js')
-        .then(reg => console.log('[SW] Registered successfully:', reg.scope))
+        .then(reg => {
+          console.log('[SW] Registered successfully:', reg.scope);
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                console.log('[SW] New version available.');
+              }
+            });
+          });
+        })
         .catch(err => console.error('[SW] Registration failed:', err));
     }
   });

@@ -69,7 +69,7 @@ const UserAvatar: React.FC<UserAvatarProps> = ({
                 />
             ) : (
                 <span className="flex items-center justify-center">
-                    {(!isImage || hasError) ? (typeof avatar === 'string' && avatar.length < 5 ? avatar : '😎') : '😎'}
+                    {(!isImage || hasError) ? (typeof avatar === 'string' && avatar.trim().length > 0 && avatar.length <= 12 ? avatar : '😎') : '😎'}
                 </span>
             )}
         </div>

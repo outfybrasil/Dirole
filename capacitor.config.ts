@@ -25,9 +25,7 @@ const config: CapacitorConfig = {
       backgroundColor: '#0f0518',
       androidScaleType: 'CENTER_CROP',
       iosSpinnerStyle: 'small',
-      showSpinner: false,
-      splashFullScreen: true,
-      splashImmersive: true
+      showSpinner: false
     },
     Camera: {
       iosUsageDescription: 'O Dirole precisa acessar a câmera para tirar fotos dos rolês'

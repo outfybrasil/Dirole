@@ -1,7 +1,7 @@
 import { supabase, SUPABASE_AVATARS_BUCKET } from './supabaseClient';
 import { showAlert } from './dialogService';
 import { Location, LocationType, Review, User, FriendUser, FriendshipStatus, Badge, Invite, LocationEvent, GalleryItem, Report, Route, MapBounds, ActivityFeedItem } from '../types';
-import { DEFAULT_LOCATION_IMAGES, LEVEL_THRESHOLDS } from '../constants';
+import { DEFAULT_LOCATION_IMAGES } from '../constants';
 
 export { supabase };
 
@@ -20,13 +20,14 @@ const safeJsonParse = <T>(val: unknown, fallback: T): T => {
     return fallback;
 };
 
-const PUBLIC_PROFILE_COLUMNS = 'id, user_id, name, nickname, avatar, points, xp, level, gender, badges';
+const PUBLIC_PROFILE_COLUMNS = 'id, name, nickname, avatar, points, xp, level, gender, badges';
+const PRIVATE_PROFILE_COLUMNS = `${PUBLIC_PROFILE_COLUMNS}, user_id, favorites, age, created_at, updated_at`;
 
 const escapeLikeFilter = (value: string) =>
     value.trim().replace(/[,().*\\]/g, '').replace(/[%_]/g, '').trim();
 
 const mapProfileRowToUser = (row: any): User => ({
-    id: row.user_id || row.id,
+    id: row.id,
     name: row.name || 'Usuário',
     nickname: row.nickname || '',
     email: row.email || undefined,
@@ -108,9 +109,15 @@ const mapLocationRow = (doc: any, userLat?: number, userLng?: number): Location 
 // --- STORAGE ---
 
 export const uploadFile = async (file: File): Promise<string> => {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) throw new Error('Faça login para enviar imagens.');
+    if (file.size > 10 * 1024 * 1024) throw new Error('A imagem deve ter no máximo 10 MB.');
+    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+        throw new Error('Formato de imagem não suportado.');
+    }
     const ext = file.name?.split('.').pop()?.toLowerCase() || 'jpg';
     const safeExt = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) ? ext : 'jpg';
-    const filePath = `uploads/${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${safeExt}`;
+    const filePath = `${user.id}/uploads/${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${safeExt}`;
 
     const { error } = await supabase.storage
         .from(SUPABASE_AVATARS_BUCKET)
@@ -264,7 +271,7 @@ export const blockUser = async (blockerId: string, blockedId: string): Promise<b
     try {
         const { error } = await supabase.from('blocked_users').upsert(
             { blocker_id: blockerId, blocked_id: blockedId },
-            { onConflict: 'blocker_id,blocked_id' }
+            { onConflict: 'blocker_id,blocked_id', ignoreDuplicates: true }
         );
         if (error) throw error;
         return true;
@@ -294,15 +301,16 @@ export const getBlockedUsers = async (userId: string): Promise<string[]> => {
 export const isNicknameAvailable = async (nickname: string, excludeUserId?: string): Promise<boolean> => {
     const clean = nickname.trim();
     if (!clean) return false;
+    const escaped = clean.replace(/[\\%_]/g, '\\$&');
     try {
         let query = supabase
             .from('profiles')
-            .select('user_id')
-            .ilike('nickname', clean)
+            .select('id')
+            .ilike('nickname', escaped)
             .limit(1);
 
         if (excludeUserId) {
-            query = query.neq('user_id', excludeUserId);
+            query = query.neq('id', excludeUserId);
         }
 
         const { data, error } = await query;
@@ -318,8 +326,8 @@ export const syncUserProfile = async (authId: string, meta: any): Promise<User |
     try {
         const { data: existing, error: fetchError } = await supabase
             .from('profiles')
-            .select('*')
-            .eq('user_id', authId)
+            .select(PRIVATE_PROFILE_COLUMNS)
+            .eq('id', authId)
             .maybeSingle();
 
         if (fetchError) throw fetchError;
@@ -329,6 +337,7 @@ export const syncUserProfile = async (authId: string, meta: any): Promise<User |
             if (meta?.nickname && meta.nickname !== existing.nickname) updates.nickname = meta.nickname;
             if (meta?.avatar && (!existing.avatar || existing.avatar === '😎')) updates.avatar = meta.avatar;
             if (meta?.gender && meta.gender !== existing.gender) updates.gender = meta.gender;
+            if (meta?.age && !existing.age) updates.age = String(meta.age);
 
             let finalRow = existing;
             if (Object.keys(updates).length > 0) {
@@ -336,48 +345,46 @@ export const syncUserProfile = async (authId: string, meta: any): Promise<User |
                 const { data: updated, error: updateError } = await supabase
                     .from('profiles')
                     .update(updates)
-                    .eq('user_id', authId)
-                    .select('*')
+                    .eq('id', authId)
+                    .select(PRIVATE_PROFILE_COLUMNS)
                     .single();
-                if (!updateError && updated) {
+                if (updateError) {
+                    console.warn('[Supabase] syncUserProfile update failed:', updateError.message);
+                } else if (updated) {
                     finalRow = updated;
                 }
             }
 
-            const user = mapProfileRowToUser(finalRow);
+            const user = { ...mapProfileRowToUser(finalRow), email: meta?.email || undefined };
             localStorage.setItem('dirole_user_profile', JSON.stringify(user));
             return user;
         }
 
         // Create profile if it doesn't exist yet
         const newProfile = {
-            user_id: authId,
+            id: authId,
             name: meta?.name || meta?.email?.split('@')[0] || 'Usuário',
             nickname: meta?.nickname || null,
-            email: meta?.email || null,
             avatar: meta?.avatar || '😎',
             gender: meta?.gender || 'Outro',
-            points: 0,
-            xp: 0,
-            level: '1',
-            badges: [],
-            favorites: [],
+            ...(meta?.age ? { age: String(meta.age) } : {}),
         };
 
         const { data: created, error: createError } = await supabase
             .from('profiles')
             .insert(newProfile)
-            .select('*')
+            .select(PRIVATE_PROFILE_COLUMNS)
             .single();
 
         if (createError) throw createError;
 
-        const user = mapProfileRowToUser(created);
+        const user = { ...mapProfileRowToUser(created), email: meta?.email || undefined };
         localStorage.setItem('dirole_user_profile', JSON.stringify(user));
         return user;
     } catch (e: any) {
         console.error('[Supabase] syncUserProfile failed:', e?.message || e);
-        return getUserProfile();
+        const cached = getUserProfile();
+        return cached && cached.id === authId ? cached : null;
     }
 };
 
@@ -398,20 +405,19 @@ export const updateUserProfile = async (
         if (data.nickname !== undefined) payload.nickname = data.nickname;
         if (data.avatar !== undefined) payload.avatar = data.avatar;
         if (data.gender !== undefined) payload.gender = data.gender;
-        if (data.badges !== undefined) payload.badges = data.badges;
         if (data.favorites !== undefined) payload.favorites = data.favorites;
 
         const { data: updated, error } = await supabase
             .from('profiles')
             .update(payload)
-            .eq('user_id', userId)
-            .select('*')
+            .eq('id', userId)
+            .select(PRIVATE_PROFILE_COLUMNS)
             .single();
 
         if (error) throw error;
 
         if (updated) {
-            const user = mapProfileRowToUser(updated);
+            const user = { ...mapProfileRowToUser(updated), email: getUserProfile()?.email };
             localStorage.setItem('dirole_user_profile', JSON.stringify(user));
         }
         return { success: true };
@@ -438,7 +444,7 @@ export const getUserById = async (userId: string): Promise<User | null> => {
         const { data, error } = await supabase
             .from('profiles')
             .select(PUBLIC_PROFILE_COLUMNS)
-            .eq('user_id', userId)
+            .eq('id', userId)
             .maybeSingle();
 
         if (error || !data) return null;
@@ -465,65 +471,6 @@ export const saveUserProfileLocal = (name: string, avatar: string): User => {
     return guestUser;
 };
 
-export const updateUserProgress = async (userId: string, pointsToAdd: number) => {
-    if (!userId || userId.startsWith('guest_')) return null;
-
-    try {
-        const { data: profile, error } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('user_id', userId)
-            .single();
-
-        if (error || !profile) return null;
-
-        const newPoints = (profile.points || 0) + pointsToAdd;
-        const newXp = (profile.xp || 0) + pointsToAdd;
-
-        let newLevel = Number(profile.level) || 1;
-        for (let i = LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
-            if (newXp >= LEVEL_THRESHOLDS[i].xp) {
-                newLevel = LEVEL_THRESHOLDS[i].level;
-                break;
-            }
-        }
-
-        const currentBadges = safeJsonParse<Badge[]>(profile.badges, []);
-        const newBadges = [...currentBadges];
-        if (!newBadges.some((b) => b.id === 'first_checkin' || b.id === 'first_review')) {
-            newBadges.push({
-                id: 'first_checkin',
-                icon: '🔥',
-                name: 'Primeiro Rolê',
-                description: 'Fez sua primeira avaliação no Dirole',
-                unlockedAt: new Date(),
-            });
-        }
-
-        const { data: updated, error: updateErr } = await supabase
-            .from('profiles')
-            .update({
-                points: newPoints,
-                xp: newXp,
-                level: String(newLevel),
-                badges: newBadges,
-                updated_at: new Date().toISOString(),
-            })
-            .eq('user_id', userId)
-            .select('*')
-            .single();
-
-        if (updateErr || !updated) return null;
-
-        const user = mapProfileRowToUser(updated);
-        localStorage.setItem('dirole_user_profile', JSON.stringify(user));
-        return user;
-    } catch (e: any) {
-        console.error('[Supabase] updateUserProgress failed:', e?.message || e);
-        return null;
-    }
-};
-
 export const toggleFavorite = async (locationId: string): Promise<User | null> => {
     const current = getUserProfile();
     if (!current) return null;
@@ -541,7 +488,7 @@ export const toggleFavorite = async (locationId: string): Promise<User | null> =
             const { error } = await supabase
                 .from('profiles')
                 .update({ favorites: updatedFavorites, updated_at: new Date().toISOString() })
-                .eq('user_id', current.id);
+            .eq('id', current.id);
             if (error) {
                 console.warn('[Supabase] toggleFavorite sync failed:', error.message);
                 localStorage.setItem('dirole_user_profile', JSON.stringify(current));
@@ -570,7 +517,7 @@ export const searchUsers = async (query: string, currentUserId: string): Promise
             .from('profiles')
             .select(PUBLIC_PROFILE_COLUMNS)
             .or(`name.ilike.%${clean}%,nickname.ilike.%${clean}%`)
-            .neq('user_id', currentUserId)
+            .neq('id', currentUserId)
             .limit(30);
 
         if (error || !profiles) return [];
@@ -583,7 +530,7 @@ export const searchUsers = async (query: string, currentUserId: string): Promise
         const relList = friendships || [];
 
         return profiles.map((p) => {
-            const pUserId = p.user_id || p.id;
+            const pUserId = p.id;
             const rel = relList.find(
                 (f) =>
                     (f.requester_id === currentUserId && f.receiver_id === pUserId) ||
@@ -636,14 +583,14 @@ export const getFriends = async (currentUserId: string): Promise<FriendUser[]> =
         const { data: profiles, error: profErr } = await supabase
             .from('profiles')
             .select(PUBLIC_PROFILE_COLUMNS)
-            .in('user_id', friendIds);
+            .in('id', friendIds);
 
         if (profErr || !profiles) return [];
 
         return profiles.map((p) => ({
             ...mapProfileRowToUser(p),
             friendshipStatus: FriendshipStatus.ACCEPTED,
-            friendshipId: friendIdToRel.get(p.user_id || p.id),
+            friendshipId: friendIdToRel.get(p.id),
         }));
     } catch (e: any) {
         console.error('[Supabase] getFriends failed:', e?.message || e);
@@ -684,7 +631,6 @@ export const sendFriendRequest = async (
         const { error } = await supabase.from('friendships').insert({
             requester_id: currentUserId,
             receiver_id: targetUserId,
-            status: 'pending',
         });
 
         if (error) throw error;
@@ -732,7 +678,6 @@ export const sendInvites = async (
             location_id: locationId,
             location_name: locationName,
             message: message || 'Bora pro rolê!',
-            status: 'pending',
         }));
 
         const { error } = await supabase.from('invites').insert(rows);
@@ -761,11 +706,11 @@ export const getPendingInvites = async (userId: string): Promise<Invite[]> => {
         const { data: senders } = senderIds.length > 0
             ? await supabase
                 .from('profiles')
-                .select('user_id, name, avatar')
-                .in('user_id', senderIds)
+                .select('id, name, avatar')
+                .in('id', senderIds)
             : { data: [] };
 
-        const senderMap = new Map((senders || []).map((s) => [s.user_id, s]));
+        const senderMap = new Map((senders || []).map((s) => [s.id, s]));
 
         return data.map((row) => {
             const sender = senderMap.get(row.from_user_id);
@@ -815,14 +760,14 @@ export const getPendingFriendRequests = async (userId: string): Promise<FriendUs
         const { data: profiles } = await supabase
             .from('profiles')
             .select(PUBLIC_PROFILE_COLUMNS)
-            .in('user_id', requesterIds);
+            .in('id', requesterIds);
 
         const reqMap = new Map(requests.map((r) => [r.requester_id, r.id]));
 
         return (profiles || []).map((p) => ({
             ...mapProfileRowToUser(p),
             friendshipStatus: FriendshipStatus.PENDING_RECEIVED,
-            friendshipId: reqMap.get(p.user_id || p.id),
+            friendshipId: reqMap.get(p.id),
         }));
     } catch (e: any) {
         console.error('[Supabase] getPendingFriendRequests failed:', e?.message || e);
@@ -941,9 +886,86 @@ const mapExternalToLocation = (item: any, source: 'osm' | 'photon'): Location =>
     };
 };
 
+const NEARBY_CACHE_KEY = 'dirole_nearby_cache_v1';
+const EXT_CACHE_KEY = 'dirole_ext_cache_v1';
+const NEARBY_CACHE_TTL_MS = 15 * 60 * 1000; // 15 min
+const EXT_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const memoryExtCache = new Map<string, { ts: number; items: Location[] }>();
+
+const getGridCellKey = (lat: number, lng: number) => `${Math.round(lat * 25)}_${Math.round(lng * 25)}`;
+
+const hydrateCachedLocation = (loc: Location, userLat: number, userLng: number): Location => ({
+    ...loc,
+    distance: calculateDistance(userLat, userLng, loc.latitude, loc.longitude),
+    stats: {
+        ...loc.stats,
+        lastUpdated: loc.stats?.lastUpdated ? new Date(loc.stats.lastUpdated) : new Date(),
+    },
+});
+
+export const getCachedNearbyRoles = (lat: number, lng: number): Location[] | null => {
+    try {
+        const raw = localStorage.getItem(NEARBY_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { key: string; ts: number; items: Location[] };
+        if (!parsed || parsed.key !== getGridCellKey(lat, lng)) return null;
+        if (Date.now() - parsed.ts > NEARBY_CACHE_TTL_MS) return null;
+        if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
+        return parsed.items
+            .map((loc) => hydrateCachedLocation(loc, lat, lng))
+            .sort((a, b) => (a.distance || 0) - (b.distance || 0));
+    } catch {
+        return null;
+    }
+};
+
+const saveCachedNearbyRoles = (lat: number, lng: number, items: Location[]) => {
+    try {
+        if (items.length === 0) return;
+        const compact = items.slice(0, 120).map((loc) => ({ ...loc, reviews: [] }));
+        localStorage.setItem(
+            NEARBY_CACHE_KEY,
+            JSON.stringify({ key: getGridCellKey(lat, lng), ts: Date.now(), items: compact })
+        );
+    } catch {
+        // Ignore quota errors
+    }
+};
+
+const getCachedExternalRoles = (lat: number, lng: number): Location[] | null => {
+    const key = getGridCellKey(lat, lng);
+    const mem = memoryExtCache.get(key);
+    if (mem && Date.now() - mem.ts < EXT_CACHE_TTL_MS) {
+        return mem.items;
+    }
+    try {
+        const raw = localStorage.getItem(EXT_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { key: string; ts: number; items: Location[] };
+        if (parsed && parsed.key === key && Date.now() - parsed.ts < EXT_CACHE_TTL_MS && Array.isArray(parsed.items)) {
+            memoryExtCache.set(key, { ts: parsed.ts, items: parsed.items });
+            return parsed.items;
+        }
+    } catch {
+        // Ignore parse errors
+    }
+    return null;
+};
+
+const saveCachedExternalRoles = (lat: number, lng: number, items: Location[]) => {
+    const key = getGridCellKey(lat, lng);
+    const entry = { ts: Date.now(), items };
+    memoryExtCache.set(key, entry);
+    try {
+        localStorage.setItem(EXT_CACHE_KEY, JSON.stringify({ key, ...entry }));
+    } catch {
+        // Ignore quota errors
+    }
+};
+
 const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Promise<Location[]> => {
     const query = `
-    [out:json][timeout:12];
+    [out:json][timeout:5];
     (
       node["amenity"~"bar|pub|nightclub|biergarten|lounge|taproom|restaurant"](around:${radius},${lat},${lng});
       way["amenity"~"bar|pub|nightclub|biergarten|lounge|taproom|restaurant"](around:${radius},${lat},${lng});
@@ -952,7 +974,7 @@ const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Pr
   `;
 
     const controller = new AbortController();
-    const id = setTimeout(() => controller.abort(), 12000);
+    const id = setTimeout(() => controller.abort(), 5000);
     try {
         const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
         const response = await fetch(url, { signal: controller.signal });
@@ -975,7 +997,7 @@ const fetchFromOSM = async (lat: number, lng: number, radius: number = 8000): Pr
 
 const fetchFromPhoton = async (lat: number, lng: number): Promise<Location[]> => {
     const controller = new AbortController();
-    const id = setTimeout(() => controller.abort(), 10000);
+    const id = setTimeout(() => controller.abort(), 5000);
     try {
         const [res1, res2] = await Promise.all([
             fetch(`https://photon.komoot.io/api/?q=bar&lat=${lat}&lon=${lng}&limit=10&lang=pt`, { signal: controller.signal }),
@@ -1035,7 +1057,13 @@ export const getLocationsByUser = async (userId: string): Promise<Location[]> =>
     }
 };
 
-export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBounds, radiusKm: number = 10): Promise<Location[]> => {
+export const getNearbyRoles = async (
+    lat: number,
+    lng: number,
+    bounds?: MapBounds,
+    radiusKm: number = 10,
+    options?: { onPartial?: (locations: Location[]) => void }
+): Promise<Location[]> => {
     try {
         const latDelta = Math.max(0.12, (radiusKm + 1) / 111);
         const lngDelta = Math.max(0.12, (radiusKm + 1) / (111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180))));
@@ -1054,16 +1082,32 @@ export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBound
             .order('created_at', { ascending: false })
             .limit(200);
 
-        const dbLocations = !error && data ? data.map((doc) => mapLocationRow(doc, lat, lng)) : [];
+        const dbLocations = (!error && data ? data.map((doc) => mapLocationRow(doc, lat, lng)) : [])
+            .sort((a, b) => (a.distance || 0) - (b.distance || 0));
 
         if (dbLocations.length >= 10) {
-            return dbLocations.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+            saveCachedNearbyRoles(lat, lng, dbLocations);
+            return dbLocations;
         }
 
-        // Supplement with OSM/Photon if DB has few venues in this region
-        let external = await fetchFromOSM(lat, lng);
-        if (external.length === 0) {
-            external = await fetchFromPhoton(lat, lng);
+        // Emit DB results immediately so the UI renders fast without waiting on OSM/Photon
+        if (dbLocations.length > 0) {
+            options?.onPartial?.(dbLocations);
+        }
+
+        // Check cached external venues first; otherwise fetch OSM + Photon in parallel (5s cap instead of 22s sequential)
+        let external = getCachedExternalRoles(lat, lng);
+        if (!external) {
+            const [osmRes, photonRes] = await Promise.allSettled([
+                fetchFromOSM(lat, lng),
+                fetchFromPhoton(lat, lng),
+            ]);
+            const osmItems = osmRes.status === 'fulfilled' ? osmRes.value : [];
+            const photonItems = photonRes.status === 'fulfilled' ? photonRes.value : [];
+            external = osmItems.length > 0 ? osmItems : photonItems;
+            if (external.length > 0) {
+                saveCachedExternalRoles(lat, lng, external);
+            }
         }
 
         const merged = [...dbLocations];
@@ -1081,10 +1125,12 @@ export const getNearbyRoles = async (lat: number, lng: number, bounds?: MapBound
             }
         });
 
-        return merged.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+        const sorted = merged.sort((a, b) => (a.distance || 0) - (b.distance || 0));
+        saveCachedNearbyRoles(lat, lng, sorted);
+        return sorted;
     } catch (e: any) {
         console.error('[Supabase] getNearbyRoles failed:', e?.message || e);
-        return [];
+        throw e;
     }
 };
 
@@ -1094,6 +1140,9 @@ export const createLocation = async (
         'id' | 'stats' | 'distance' | 'reviews' | 'verified' | 'votesForVerification' | 'isOpen' | 'openingHours'
     > & { cnpj?: string }
 ): Promise<Location> => {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) throw new Error('Faça login para cadastrar um local.');
+
     const payload: Record<string, any> = {
         name: data.name,
         address: data.address,
@@ -1101,14 +1150,7 @@ export const createLocation = async (
         latitude: data.latitude,
         longitude: data.longitude,
         image_url: data.imageUrl || DEFAULT_LOCATION_IMAGES[data.type] || DEFAULT_LOCATION_IMAGES[LocationType.OUTRO],
-        verified: false,
-        votes_for_verification: 0,
-        is_official: Boolean(data.isOfficial),
-        owner_id: data.ownerId || null,
-        official_description: data.officialDescription || null,
-        instagram: data.instagram || null,
-        whatsapp: data.whatsapp || null,
-        ...(data.cnpj ? { cnpj: data.cnpj } : {}),
+        submitted_by: user.id,
     };
 
     const { data: created, error } = await supabase
@@ -1127,36 +1169,11 @@ export const createLocation = async (
 export const verifyLocation = async (id: string, userId?: string): Promise<Location | null> => {
     if (!userId || userId.startsWith('guest_') || id.startsWith('temp_')) return null;
     try {
-        const { error: verErr } = await supabase
-            .from('verifications')
-            .insert({ location_id: id, user_id: userId });
-        if (verErr) {
-            if (verErr.code === '23505') {
-                // User already verified this location — do NOT increment again
-                return null;
-            }
-            throw verErr;
-        }
-
-        const { data: loc, error: fetchErr } = await supabase
-            .from('locations')
-            .select('*')
-            .eq('id', id)
-            .single();
-
-        if (fetchErr || !loc) return null;
-
-        const newVotes = (loc.votes_for_verification || 0) + 1;
-        const verified = loc.verified || newVotes >= 3;
-
-        const { data: updated, error: updErr } = await supabase
-            .from('locations')
-            .update({ votes_for_verification: newVotes, verified, updated_at: new Date().toISOString() })
-            .eq('id', id)
-            .select('*')
-            .single();
-
-        if (updErr || !updated) return null;
+        const { data, error } = await supabase.rpc('verify_location', { p_location_id: id });
+        if (error) throw error;
+        if (!data) return null;
+        const { data: updated, error: fetchError } = await supabase.from('locations').select('*').eq('id', id).single();
+        if (fetchError || !updated) return null;
         return mapLocationRow(updated);
     } catch (e: any) {
         console.error('[Supabase] verifyLocation failed:', e?.message || e);
@@ -1181,14 +1198,17 @@ export const checkVerification = async (locationId: string, userId: string): Pro
 
 export const requestBusinessClaim = async (locationId: string, userId: string, details: any): Promise<boolean> => {
     try {
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user || user.id !== userId) return false;
         const { error } = await supabase.from('business_claims').insert({
             location_id: locationId,
-            user_id: userId,
+            user_id: user.id,
             cnpj: details.cnpj || '',
+            phone: details.whatsapp || details.phone || '',
+            email: user.email || '',
             description: details.description || details.officialDescription || '',
             instagram: details.instagram || '',
             whatsapp: details.whatsapp || details.phone || '',
-            status: 'pending',
         });
         if (error) throw error;
         return true;
@@ -1256,7 +1276,10 @@ export const getReviewsForLocation = async (locationId: string): Promise<Review[
     }
 };
 
-export const submitReview = async (review: Review, locationContext?: Location): Promise<boolean> => {
+export const submitReview = async (
+    review: Review & { isOpen?: boolean },
+    locationContext?: Location
+): Promise<boolean> => {
     try {
         if (!review.userId || review.userId.startsWith('guest_')) {
             void showAlert('Faça login para enviar avaliações!', { title: 'Login necessário' });
@@ -1265,80 +1288,57 @@ export const submitReview = async (review: Review, locationContext?: Location): 
 
         let finalLocationId = review.locationId;
 
-        // If location is temporary (from OSM/Photon), persist it in Supabase first
+        // If location is temporary (from OSM/Photon), deduplicate against existing DB venues before persisting
         if (finalLocationId.startsWith('temp_') && locationContext) {
-            const created = await createLocation({
-                name: locationContext.name,
-                address: locationContext.address,
-                type: locationContext.type,
-                latitude: locationContext.latitude,
-                longitude: locationContext.longitude,
-                imageUrl: locationContext.imageUrl,
-            });
-            finalLocationId = created.id;
+            const delta = 0.0005; // ~55m
+            const { data: nearbyExisting } = await supabase
+                .from('locations')
+                .select('id, name, latitude, longitude')
+                .gte('latitude', locationContext.latitude - delta)
+                .lte('latitude', locationContext.latitude + delta)
+                .gte('longitude', locationContext.longitude - delta)
+                .lte('longitude', locationContext.longitude + delta)
+                .limit(10);
+
+            const match = (nearbyExisting || []).find(
+                (row) =>
+                    row.name.toLowerCase().trim() === locationContext.name.toLowerCase().trim() ||
+                    calculateDistance(row.latitude, row.longitude, locationContext.latitude, locationContext.longitude) < 35
+            );
+
+            if (match) {
+                finalLocationId = match.id;
+            } else {
+                const created = await createLocation({
+                    name: locationContext.name,
+                    address: locationContext.address,
+                    type: locationContext.type,
+                    latitude: locationContext.latitude,
+                    longitude: locationContext.longitude,
+                    imageUrl: locationContext.imageUrl,
+                });
+                finalLocationId = created.id;
+            }
         }
 
-        // Prevent duplicate review by same user within 24h
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { data: existing } = await supabase
-            .from('reviews')
-            .select('id')
-            .eq('location_id', finalLocationId)
-            .eq('user_id', review.userId)
-            .gte('created_at', oneDayAgo)
-            .limit(1);
-
-        if (existing && existing.length > 0) {
-            void showAlert('Você já avaliou este local nas últimas 24 horas.', { title: 'Avaliação recente' });
+        const { data, error } = await supabase.rpc('submit_review', {
+            p_location_id: finalLocationId,
+            p_price: review.price,
+            p_crowd: review.crowd,
+            p_gender: review.gender,
+            p_vibe: review.vibe,
+            p_comment: review.comment || '',
+        });
+        if (error) throw error;
+        if (!data) {
+            void showAlert('Você já avaliou este local recentemente.', { title: 'Avaliação recente' });
             return false;
         }
 
-        const { error: insertErr } = await supabase.from('reviews').insert({
-            location_id: finalLocationId,
-            user_id: review.userId,
-            user_name: review.userName,
-            user_avatar: review.userAvatar,
-            price: review.price,
-            crowd: review.crowd,
-            vibe: review.vibe,
-            gender: review.gender,
-            comment: review.comment || '',
-        });
-
-        if (insertErr) throw insertErr;
-
-        // Update XP/points and recalculate 6-hour rolling stats
-        await updateUserProgress(review.userId, 10);
-
-        const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
-        const { data: recentReviews, error: reviewsErr } = await supabase
-            .from('reviews')
-            .select('crowd, vibe, price, gender')
-            .eq('location_id', finalLocationId)
-            .gte('created_at', sixHoursAgo)
-            .limit(500);
-
-        if (!reviewsErr && recentReviews) {
-            const count = recentReviews.length;
-            const avgCrowd = count ? recentReviews.reduce((acc, r) => acc + (r.crowd || 0), 0) / count : 0;
-            const avgVibe = count ? recentReviews.reduce((acc, r) => acc + (r.vibe || 0), 0) / count : 0;
-            const avgPrice = count ? recentReviews.reduce((acc, r) => acc + (r.price || 0), 0) / count : 0;
-            const avgGender = count ? recentReviews.reduce((acc, r) => acc + (r.gender || 0), 0) / count : 0;
-
-            await supabase
-                .from('locations')
-                .update({
-                    stats: {
-                        avgCrowd,
-                        avgVibe,
-                        avgPrice,
-                        avgGender,
-                        reviewCount: count,
-                        lastUpdated: new Date().toISOString(),
-                    },
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('id', finalLocationId);
+        // Sync updated XP/points/level/badges back to localStorage
+        const cached = getUserProfile();
+        if (cached && cached.id === review.userId) {
+            void syncUserProfile(review.userId, { email: cached.email, name: cached.name });
         }
 
         triggerHaptic([50, 50]);
@@ -1418,6 +1418,7 @@ export const getEventsForLocation = async (location: Location): Promise<Location
             .from('location_events')
             .select('*')
             .eq('location_id', location.id)
+            .gte('date', new Date().toISOString())
             .order('date', { ascending: true })
             .limit(20);
         if (error || !data) return [];
@@ -1462,10 +1463,17 @@ export const uploadGalleryPhoto = async (
     file: File
 ): Promise<GalleryItem | null> => {
     if (!locationId || locationId.startsWith('temp_') || user.id.startsWith('guest_')) return null;
+    if (file.size > 5 * 1024 * 1024) {
+        throw new Error('A imagem deve ter no máximo 5MB.');
+    }
+    if (file.type && !file.type.startsWith('image/')) {
+        throw new Error('Selecione um arquivo de imagem válido.');
+    }
+    let uploadedPath: string | null = null;
     try {
         const ext = file.name?.split('.').pop()?.toLowerCase() || 'jpg';
         const safeExt = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) ? ext : 'jpg';
-        const filePath = `${locationId}/${user.id}_${Date.now()}.${safeExt}`;
+        const filePath = `${user.id}/${locationId}_${Date.now()}.${safeExt}`;
 
         const { error: uploadErr } = await supabase.storage
             .from('gallery')
@@ -1476,6 +1484,7 @@ export const uploadGalleryPhoto = async (
             });
 
         if (uploadErr) throw uploadErr;
+        uploadedPath = filePath;
 
         const { data: urlData } = supabase.storage.from('gallery').getPublicUrl(filePath);
         const imageUrl = urlData.publicUrl;
@@ -1492,7 +1501,12 @@ export const uploadGalleryPhoto = async (
             .select('*')
             .single();
 
-        if (insertErr || !row) throw insertErr;
+        if (insertErr || !row) {
+            if (uploadedPath) {
+                await supabase.storage.from('gallery').remove([uploadedPath]).catch(() => {});
+            }
+            throw insertErr;
+        }
 
         return {
             id: row.id,
@@ -1511,13 +1525,14 @@ export const uploadGalleryPhoto = async (
 
 export const submitReport = async (report: Report): Promise<boolean> => {
     try {
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) return false;
         const { error } = await supabase.from('reports').insert({
             target_id: report.targetId,
             target_type: report.targetType,
-            reporter_id: report.reporterId || null,
+            reporter_id: user.id,
             reason: report.reason.slice(0, 500),
             details: (report.details || '').slice(0, 1000),
-            status: 'open',
         });
 
         if (error) throw error;
@@ -1526,6 +1541,46 @@ export const submitReport = async (report: Report): Promise<boolean> => {
         console.error('[Supabase] submitReport failed:', e?.message || e);
         return false;
     }
+};
+
+export const getUserDataExport = async (userId: string) => {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user || user.id !== userId) throw new Error('Faça login novamente para exportar seus dados.');
+
+    const [profile, locations, reviews, friendships, invites, stories, reports, blockedUsers, verifications, businessClaims, galleryPhotos] = await Promise.all([
+        supabase.from('profiles').select(PRIVATE_PROFILE_COLUMNS).eq('id', userId).maybeSingle(),
+        supabase.from('locations').select('*').eq('submitted_by', userId),
+        supabase.from('reviews').select('*').eq('user_id', userId),
+        supabase.from('friendships').select('*').or(`requester_id.eq.${userId},receiver_id.eq.${userId}`),
+        supabase.from('invites').select('*').or(`from_user_id.eq.${userId},to_user_id.eq.${userId}`),
+        supabase.from('stories').select('*').eq('user_id', userId),
+        supabase.from('reports').select('*').eq('reporter_id', userId),
+        supabase.from('blocked_users').select('*').eq('blocker_id', userId),
+        supabase.from('verifications').select('*').eq('user_id', userId),
+        supabase.from('business_claims').select('*').eq('user_id', userId),
+        supabase.from('gallery_photos').select('*').eq('user_id', userId),
+    ]);
+
+    const results = [profile, locations, reviews, friendships, invites, stories, reports, blockedUsers, verifications, businessClaims, galleryPhotos];
+    const failed = results.find((result) => result.error);
+    if (failed?.error) throw failed.error;
+
+    return {
+        exportedAt: new Date().toISOString(),
+        controller: 'Outfy Brasil — Dirole',
+        law: 'LGPD (Lei nº 13.709/2018)',
+        profile: { ...profile.data, email: user.email || null },
+        locations: locations.data || [],
+        reviews: reviews.data || [],
+        friendships: friendships.data || [],
+        invites: invites.data || [],
+        stories: stories.data || [],
+        reports: reports.data || [],
+        blockedUsers: blockedUsers.data || [],
+        verifications: verifications.data || [],
+        businessClaims: businessClaims.data || [],
+        galleryPhotos: galleryPhotos.data || [],
+    };
 };
 
 // --- DIROLE STORIES ---
@@ -1542,9 +1597,8 @@ export const createStory = async (
     if (!userId || userId.startsWith('guest_') || locationId.startsWith('temp_')) return null;
     try {
         const photoUrl = typeof photoOrFile === 'string' ? photoOrFile : await uploadFile(photoOrFile);
-        const now = new Date();
-        const expiresAt = new Date(now.getTime() + 6 * 60 * 60 * 1000);
 
+        // Rely on PostgreSQL defaults for created_at and expires_at to avoid client clock-skew RLS rejections
         const { data, error } = await supabase
             .from('stories')
             .insert({
@@ -1555,9 +1609,6 @@ export const createStory = async (
                 location_id: locationId,
                 location_name: locationName,
                 photo_url: photoUrl,
-                viewed_by: [],
-                created_at: now.toISOString(),
-                expires_at: expiresAt.toISOString(),
             })
             .select('*')
             .single();
