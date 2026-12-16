@@ -7,6 +7,7 @@ import { showAlert } from '../services/dialogService';
 import { LEVEL_THRESHOLDS } from '../constants';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import UserAvatar from './UserAvatar';
+import { getPerfModePreference, setPerfModePreference, isLowEndDevice, PerfMode } from '../services/perfMode';
 
 interface ProfileModalProps {
     isOpen: boolean;
@@ -37,6 +38,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     onLogout,
     onShowToast
 }) => {
+    const [perfMode, setPerfMode] = useState<PerfMode>(getPerfModePreference());
     const [name, setName] = useState('');
     const [nickname, setNickname] = useState('');
     const [avatar, setAvatar] = useState(AVATARS[0]);
@@ -579,6 +581,32 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                                 </div>
                                                 <i className="fas fa-chevron-right text-slate-700 group-hover:text-white transition-colors"></i>
                                             </button>
+
+                                            <div className="w-full p-6 border-t border-white/5">
+                                                <div className="flex items-center gap-4 mb-4">
+                                                    <div className="w-10 h-10 rounded-xl bg-emerald-400/10 flex items-center justify-center text-emerald-400">
+                                                        <i className="fas fa-bolt"></i>
+                                                    </div>
+                                                    <div className="text-left">
+                                                        <p className="text-sm font-black text-white uppercase tracking-wider">Modo Leve</p>
+                                                        <p className="text-[10px] text-slate-500 font-bold uppercase mt-0.5">
+                                                            Menos efeitos, mais fluidez{perfMode === 'auto' ? (isLowEndDevice() ? ' • ativo neste aparelho' : ' • desligado neste aparelho') : ''}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-3 gap-2">
+                                                    {([['auto', 'Automático'], ['lite', 'Ligado'], ['full', 'Desligado']] as [PerfMode, string][]).map(([value, label]) => (
+                                                        <button
+                                                            key={value}
+                                                            type="button"
+                                                            onClick={() => { triggerHaptic(); setPerfModePreference(value); setPerfMode(value); }}
+                                                            className={`py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${perfMode === value ? 'bg-dirole-primary/30 border-dirole-primary text-white' : 'bg-white/5 border-white/10 text-slate-400'}`}
+                                                        >
+                                                            {label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
 
                                             {!isGuest && (
                                                 <button

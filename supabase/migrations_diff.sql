@@ -160,6 +160,8 @@ alter table public.reports add column if not exists details text not null defaul
 alter table public.business_claims add column if not exists description text not null default '';
 alter table public.business_claims add column if not exists instagram text not null default '';
 alter table public.business_claims add column if not exists whatsapp text not null default '';
+alter table public.business_claims add column if not exists phone text not null default '';
+alter table public.business_claims add column if not exists email text not null default '';
 
 alter table public.profiles add column if not exists user_id uuid;
 alter table public.profiles alter column id set default auth.uid();
@@ -400,3 +402,7 @@ begin
 end; $$;
 revoke all on function public.mark_story_viewed(uuid) from public, anon;
 grant execute on function public.mark_story_viewed(uuid) to authenticated;
+
+-- Reaplica as permissões de colunas da v2 (o revoke acima as remove)
+grant select (is_admin, weekend_streak, preferences) on public.profiles to authenticated;
+grant update (preferences) on public.profiles to authenticated;

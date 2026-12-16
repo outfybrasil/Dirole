@@ -22,7 +22,7 @@ const safeJsonParse = <T>(val: unknown, fallback: T): T => {
 };
 
 const PUBLIC_PROFILE_COLUMNS = 'id, name, nickname, avatar, points, xp, level, gender, badges';
-const PRIVATE_PROFILE_COLUMNS = `${PUBLIC_PROFILE_COLUMNS}, user_id, favorites, age, created_at, updated_at`;
+const PRIVATE_PROFILE_COLUMNS = `${PUBLIC_PROFILE_COLUMNS}, user_id, favorites, age, created_at, updated_at, is_admin, weekend_streak, preferences`;
 
 const escapeLikeFilter = (value: string) =>
     value.trim().replace(/[,().*\\]/g, '').replace(/[%_]/g, '').trim();

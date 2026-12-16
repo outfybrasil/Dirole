@@ -1,10 +1,13 @@
 
 import React, { useEffect, useMemo } from 'react';
+import { isLiteMode } from '../services/perfMode';
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents, Circle } from 'react-leaflet';
 import L from 'leaflet';
 import { Location, MapBounds } from '../types';
 import { INITIAL_CENTER, LOCATION_ICONS, getHeatmapIntensity } from '../constants';
 import { triggerHaptic } from '../services/mockService';
+
+const liteMode = isLiteMode();
 
 // Real memoized icon cache keyed by visual state to prevent recreating DOM strings on every render
 const ICON_CACHE = new Map<string, L.DivIcon>();
@@ -206,6 +209,8 @@ export const MapView = React.memo<MapViewProps>(({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
+          updateWhenZooming={!liteMode}
+          keepBuffer={liteMode ? 1 : 2}
         />
 
         {/* Search Radius Circle - Shows where we searched */}

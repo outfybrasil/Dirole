@@ -5,6 +5,10 @@ import './index.css'; // Tailwind Imports
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
+import { applyPerfMode } from './services/perfMode';
+
+// Modo leve para aparelhos fracos (antes do primeiro render)
+applyPerfMode();
 
 // Logo após os imports
 defineCustomElements(window);

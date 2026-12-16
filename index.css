@@ -325,3 +325,56 @@ input[type='range'].premium-slider:active::-webkit-slider-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* =============================================================================
+   MODO LEVE (html.lite) - ativado só em aparelhos fracos (services/perfMode.ts).
+   Remove os efeitos mais caros para a GPU sem mudar layout, cores ou conteúdo.
+   ============================================================================= */
+/* Desfoque de fundo: o efeito mais pesado em WebView antiga */
+html.lite *,
+html.lite *::before,
+html.lite *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Brilhos decorativos desfocados: viram um brilho suave sem filtro */
+html.lite .blur-md,
+html.lite .blur-lg,
+html.lite .blur-xl,
+html.lite .blur-2xl,
+html.lite .blur-3xl,
+html.lite [class*="blur-[4"],
+html.lite [class*="blur-[6"],
+html.lite [class*="blur-[8"],
+html.lite [class*="blur-[1"] {
+  filter: none !important;
+  opacity: 0.35;
+}
+
+/* Animações em loop infinito (pinos do mapa, badges, fundos) ficam paradas.
+   Spinners de carregamento (animate-spin) continuam funcionando. */
+html.lite .animate-pulse,
+html.lite .animate-pulse-slow,
+html.lite .animate-pulse-ring-slow,
+html.lite .animate-ping,
+html.lite .animate-bounce,
+html.lite .animate-shine,
+html.lite .pulse-ring,
+html.lite .leaflet-marker-icon * {
+  animation: none !important;
+}
+
+/* Sombras grandes custam caro na rolagem: versão mais leve */
+html.lite [class*="shadow-[0_0_"]:not(img):not([class*="drop-shadow-[0_0_"]) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Animações de entrada continuam, só mais curtas */
+html.lite .animate-fade-in,
+html.lite .animate-fade-in-up,
+html.lite .animate-slide-up,
+html.lite .animate-scale-in,
+html.lite .animate-staggered-slide-up {
+  animation-duration: 0.2s !important;
+}

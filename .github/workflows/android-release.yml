@@ -172,11 +172,15 @@ jobs:
                   <item name="android:windowBackground">#0f0518</item>
                   <item name="windowActionBar">false</item>
                   <item name="windowNoTitle">true</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowActionBar">false</item>
               </style>
 
               <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
                   <item name="windowActionBar">false</item>
                   <item name="windowNoTitle">true</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowActionBar">false</item>
                   <item name="android:windowBackground">#0f0518</item>
                   <item name="android:background">@null</item>
               </style>
@@ -185,6 +189,8 @@ jobs:
                   <item name="windowSplashScreenBackground">#0f0518</item>
                   <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
                   <item name="android:windowBackground">#0f0518</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowActionBar">false</item>
               </style>
           </resources>
           """, encoding="utf-8")
@@ -195,11 +201,11 @@ jobs:
               if "EdgeToEdge.enable(" not in mtxt:
                   mtxt = mtxt.replace(
                       "import com.getcapacitor.BridgeActivity;",
-                      "import android.graphics.Color;\nimport android.os.Bundle;\nimport androidx.activity.EdgeToEdge;\nimport androidx.activity.SystemBarStyle;\nimport com.getcapacitor.BridgeActivity;"
+                      "import android.graphics.Color;\nimport android.os.Bundle;\nimport android.view.Window;\nimport androidx.activity.EdgeToEdge;\nimport androidx.activity.SystemBarStyle;\nimport com.getcapacitor.BridgeActivity;"
                   )
                   mtxt = re.sub(
                       r"(public class MainActivity extends BridgeActivity\s*\{)",
-                      r"\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        EdgeToEdge.enable(\n            this,\n            SystemBarStyle.dark(Color.TRANSPARENT),\n            SystemBarStyle.dark(Color.TRANSPARENT)\n        );\n        super.onCreate(savedInstanceState);\n        getWindow().getDecorView().setBackgroundColor(0xFF0F0518);\n        if (getSupportActionBar() != null) {\n            getSupportActionBar().hide();\n        }\n    }\n",
+                      r"\1\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        setTheme(R.style.AppTheme_NoActionBar);\n        supportRequestWindowFeature(Window.FEATURE_NO_TITLE);\n        EdgeToEdge.enable(\n            this,\n            SystemBarStyle.dark(Color.TRANSPARENT),\n            SystemBarStyle.dark(Color.TRANSPARENT)\n        );\n        super.onCreate(savedInstanceState);\n        getWindow().getDecorView().setBackgroundColor(0xFF0F0518);\n        if (getSupportActionBar() != null) {\n            getSupportActionBar().hide();\n        }\n    }\n",
                       mtxt,
                       count=1
                   )
